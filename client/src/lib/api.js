@@ -1,0 +1,59 @@
+const TOKEN_KEY = 'crop_token';
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export function logout() {
+  setToken(null);
+}
+
+async function request(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (auth) {
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    // Non-JSON response (e.g. a proxy error) — fall through to the status check.
+  }
+
+  if (!res.ok) {
+    if (res.status === 401) setToken(null);
+    throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  register: (body) => request('/auth/register', { method: 'POST', body, auth: false }),
+  login: (body) => request('/auth/login', { method: 'POST', body, auth: false }),
+  me: () => request('/auth/me'),
+
+  getProfile: () => request('/profile'),
+  saveProfile: (body) => request('/profile', { method: 'PUT', body }),
+  searchPlaces: (q) => request(`/profile/places?q=${encodeURIComponent(q)}`),
+  reverseGeocode: (lat, lon) => request(`/profile/reverse?latitude=${lat}&longitude=${lon}`),
+  currentWeather: () => request('/profile/weather'),
+
+  meta: () => request('/predict/meta'),
+  predict: (body) => request('/predict', { method: 'POST', body }),
+  customize: (id, body) => request(`/predict/${id}/customize`, { method: 'POST', body }),
+  explainCrop: (id, crop) => request(`/predict/${id}/explain/${crop}`),
+  history: () => request('/predict/history'),
+};

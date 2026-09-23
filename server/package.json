@@ -1,0 +1,26 @@
+{
+  "name": "crop-recommend-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Explainable AI-based Crop Recommendation System - API",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "stop": "node scripts/stop.js",
+    "eval": "node src/ml/evaluate.js",
+    "check:weather": "node scripts/checkWeather.js",
+    "check:predict": "node scripts/checkPredictions.js",
+    "smoke": "node scripts/smokeTest.js",
+    "samples": "node scripts/sampleData.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.6.0"
+  }
+}
