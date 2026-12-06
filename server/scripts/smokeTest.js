@@ -106,66 +106,60 @@ const badProfile = await call('/profile', { method: 'PUT', body: { state: 'Mahar
 check('profile without coordinates is rejected', badProfile.status === 400);
 
 // 4. Prediction
-const bad = await call('/predict', { method: 'POST', body: { N: 9999, P: 67, K: 19, ph: 7.1 } });
-check('out-of-range soil value is rejected', bad.status === 400);
+const bad = await call('/predict', { method: 'POST', body: { soil: { ph: 14 } } });
+check('impossible pH is rejected', bad.status === 400);
 
-const pred = await call('/predict', { method: 'POST', body: { N: 40, P: 67, K: 19, ph: 7.1 } });
-check('prediction returned', pred.ok);
+const noTest = await call('/predict', { method: 'POST', body: { soil: {} } });
+check('works without a soil test', noTest.ok && noTest.data?.recommendations?.length === 3, noTest.data?.recommendations?.map((r) => r.label).join(', '));
+
+const pred = await call('/predict', {
+  method: 'POST',
+  body: { soil: { N: { level: 'medium' }, P: { value: 18 }, K: { level: 'low' }, ph: 7.6 } },
+});
+check('prediction returned', pred.ok, pred.data?.error);
 check('exactly three recommendations', pred.data?.recommendations?.length === 3);
-check(
-  'weather derived from location',
-  pred.data?.weather?.rainfall > 0,
-  `${pred.data?.weather?.temperature}°C, ${pred.data?.weather?.rainfall} mm/month`
-);
-check(
-  'rainfall is in the training range',
-  pred.data?.weather?.rainfall >= 20.2 && pred.data?.weather?.rainfall <= 298.6
-);
-
 const topRec = pred.data?.recommendations?.[0];
-check('top crop named', !!topRec?.crop, `${topRec?.meta?.label} at ${(topRec?.probability * 100).toFixed(2)}%`);
-check('reliability assessed', ['high', 'moderate', 'low'].includes(topRec?.reliability), topRec?.reliability);
-check('explanation has all 7 features', topRec?.explanation?.contributions?.length === 7);
+check('climate derived for the farm', pred.data?.climate?.months?.length === 12, `${pred.data?.climate?.rainfall} mm/yr`);
+check('top crop named with match %', !!topRec?.crop && topRec.match > 0, `${topRec?.label} ${topRec?.match}%`);
+check('real-world fit for Baramati (black soil, borewell)',
+  ['cotton', 'pigeonpeas', 'pomegranate', 'chickpea', 'mothbeans', 'blackgram', 'maize', 'banana', 'grapes', 'orange'].includes(topRec?.crop));
+check('every factor explained in plain words', topRec?.factors?.every((f) => f.note));
+const sum = topRec?.factors?.reduce((a, f) => a + f.contribution, 0);
+check('factor contributions sum exactly to the match', Math.abs(Math.exp(sum) * 100 - topRec?.match) < 0.1, `exp(Σ) = ${(Math.exp(sum) * 100).toFixed(1)}%`);
+check('profit estimated (Phase 4)', Number.isFinite(topRec?.profit?.profitPerAcre), `₹${topRec?.profit?.profitPerAcre}/acre at ₹${topRec?.profit?.pricePerQuintal}/q`);
+check('fertiliser doses in bags (Phase 5)', topRec?.soilAdvice?.fertilisers?.length > 0, topRec?.soilAdvice?.fertilisers?.map((x) => `${x.name} ${x.kgPerAcre}kg`).join(', '));
 
-// The property the whole explainability claim rests on.
-const sum = topRec.explanation.contributions.reduce((a, c) => a + c.contribution, 0);
-const total = sum + topRec.explanation.baseline;
-check(
-  'attributions sum to the model score',
-  Math.abs(total - topRec.explanation.score) < 1e-2,
-  `Σφ + baseline = ${total.toFixed(3)} vs score ${topRec.explanation.score}`
-);
+const kharif = await call('/predict', { method: 'POST', body: { soil: {}, season: 'rabi' } });
+check('season filter', kharif.ok && kharif.data.recommendations.every((r) => r.season === 'Rabi'));
 
-check('soil advice produced', (pred.data?.soilAdvice?.actions?.length ?? 0) > 0, pred.data?.soilAdvice?.summary);
-
-// 5. Customisation
 const custom = await call(`/predict/${pred.data.id}/customize`, {
   method: 'POST',
-  body: { budgetPerAcre: 20000, maxDurationDays: 110, farmSize: 5 },
+  body: { budgetPerAcre: 25000, maxDurationDays: 150 },
 });
 check('constraints applied', custom.ok);
 check('feasible crops returned', custom.data?.feasible?.length > 0, `${custom.data?.feasible?.length} feasible`);
 check('infeasible crops explain themselves', custom.data?.infeasible?.every((c) => c.reasons?.length > 0));
-check(
-  'suitability discriminates between crops',
-  new Set(custom.data?.feasible?.map((c) => c.suitability)).size > 1,
-  custom.data?.feasible?.slice(0, 3).map((c) => `${c.label} ${(c.suitability * 100).toFixed(0)}%`).join(', ')
-);
-check(
-  'all 22 crops considered, not just the top 3',
-  (custom.data?.feasible?.length ?? 0) + (custom.data?.infeasible?.length ?? 0) > 3
-);
+check('ranking uses profit', custom.data?.feasible?.every((c) => c.profitFit != null));
+check('all 22 crops considered', custom.data.feasible.length + custom.data.infeasible.length >= 8);
 
-// 6. Explain any crop + history
 const why = await call(`/predict/${pred.data.id}/explain/rice`);
-check('can explain a crop that was not recommended', why.ok && why.data.crop === 'rice');
+check('can explain a crop that was not recommended', why.ok && why.data.crop === 'rice', why.data?.concerns?.[0]);
+
+const detail = await call(`/predict/${pred.data.id}`);
+check('past result can be reopened', detail.ok && detail.data.recommendations.length === 3);
+
+const market = await call('/predict/market/prices');
+check('market prices listed', market.ok && market.data.prices.length === 22, market.data?.live ? 'live Agmarknet' : 'reference / MSP');
 
 const history = await call('/predict/history');
 check('history records the prediction', history.ok && history.data.history.length > 0);
+check('history analytics', history.data?.analytics?.topCrops?.length > 0);
+const del = await call(`/predict/${noTest.data.id}`, { method: 'DELETE' });
+check('history entry can be deleted', del.ok);
 
 console.log(`\n  ${passed} passed, ${failed} failed\n`);
 if (!failed) {
   console.log(`  Demo account ready — sign in with ${DEMO.email} / ${DEMO.password}`);
-  console.log('  Soil values that give a clean result: N=40  P=67  K=19  pH=7.1\n');
+  console.log('  Farm: Baramati, black soil, borewell. Try N=Medium, P=18, K=Low, pH=7.6');
 }
 process.exit(failed ? 1 : 0);

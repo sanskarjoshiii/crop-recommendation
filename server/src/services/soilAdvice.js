@@ -1,134 +1,98 @@
-/**
- * Soil improvement guidance.
- *
- * Reuses the model's own per-crop statistics: the gap between the user's soil and the
- * target crop's learned mean is exactly what the negative Shapley contributions are
- * pointing at, so the advice is consistent with the explanation shown alongside it.
- *
- * Nutrient gaps are converted to fertiliser quantities using standard nutrient contents:
- *   Urea 46% N · DAP 46% P₂O₅ (plus 18% N) · MOP 60% K₂O
- * Dataset N/P/K are kg/ha; quantities are reported per acre (1 ha = 2.471 acres).
- *
- * These are indicative starting points, not a prescription — actual doses depend on soil
- * type, organic carbon and local recommendations, and should be split across the season.
- */
-
-const HA_PER_ACRE = 1 / 2.471;
-
-const AMENDMENTS = {
-  N: { name: 'Urea', content: 0.46, nutrient: 'nitrogen' },
-  P: { name: 'DAP', content: 0.46, nutrient: 'phosphorus' },
-  K: { name: 'MOP (Muriate of Potash)', content: 0.6, nutrient: 'potassium' },
-};
+import { REQUIREMENTS } from '../data/cropRequirements.js';
 
 /**
- * @param soil     { N, P, K, ph } as entered by the user
- * @param explain  output of GaussianNB.explain() for the chosen crop
- * @param cropLabel display name of the crop
+ * Phase 5 — quantified soil improvement, following the Soil Health Card method:
+ *
+ *   1. Start from the crop's Recommended Dose of Fertiliser (RDF, kg N-P2O5-K2O per ha).
+ *   2. Adjust by the soil test rating: Low → +25%, Medium → as is, High → −25%.
+ *   3. Supply P2O5 with DAP (46% P2O5, 18% N), credit DAP's nitrogen, top up N with
+ *      Urea (46% N), and K2O with MOP (60% K2O).
+ *   4. Correct pH: lime for acidic soil (dose by soil texture), gypsum for alkaline.
+ *   5. Always: organic matter (FYM / compost).
+ *
+ * Quantities are per acre (1 ha = 2.471 acres). Indicative — confirm with the local KVK.
  */
-export function buildSoilAdvice(soil, explain, cropLabel) {
-  const byFeature = Object.fromEntries(explain.contributions.map((c) => [c.feature, c]));
+
+const ACRE = 1 / 2.471;
+const ADJUST = { low: 1.25, medium: 1, high: 0.75 };
+// Agricultural lime needed to raise pH by ~0.5, kg per acre, by soil texture.
+const LIME_PER_HALF_PH = { sandy: 200, red: 300, laterite: 350, loamy: 350, alluvial: 400, black: 500, clay: 500, other: 350 };
+
+/**
+ * @param soil      { N, P, K, ph }        model-scale values
+ * @param levels    { N, P, K } 'low'|'medium'|'high'
+ * @param crop      crop key
+ * @param cropLabel display name
+ * @param opts      { soilType, tested: { N, P, K, ph } booleans, farmSize }
+ */
+export function buildSoilAdvice(soil, levels, crop, cropLabel, opts = {}) {
+  const req = REQUIREMENTS[crop];
+  const { soilType = 'other', tested = {}, farmSize = 1 } = opts;
+  const [rN, rP, rK] = req.rdf;
+  const n = rN * ADJUST[levels.N];
+  const p = rP * ADJUST[levels.P];
+  const k = rK * ADJUST[levels.K];
+
+  const dap = p / 0.46;
+  const urea = Math.max(0, n - dap * 0.18) / 0.46;
+  const mop = k / 0.6;
+  const perAcre = (kg) => Math.round(kg * ACRE);
+
+  const fertilisers = [
+    { name: 'DAP', purpose: 'Phosphorus (and some nitrogen)', kgPerAcre: perAcre(dap), when: 'All at sowing / planting, as basal dose' },
+    { name: 'Urea', purpose: 'Nitrogen', kgPerAcre: perAcre(urea), when: req.months.length === 12 ? 'Split into 3 doses through the year' : 'Half at sowing, half 30–45 days later' },
+    { name: 'MOP (Potash)', purpose: 'Potassium', kgPerAcre: perAcre(mop), when: 'At sowing; for fruit crops split with urea' },
+  ].filter((f) => f.kgPerAcre > 0);
+
+  for (const f of fertilisers) {
+    f.bags = Math.round((f.kgPerAcre / 50) * 10) / 10; // 50 kg bags
+    f.farmKg = Math.round(f.kgPerAcre * farmSize);
+  }
+
   const actions = [];
-
-  for (const key of ['N', 'P', 'K']) {
-    const c = byFeature[key];
-    if (!c) continue;
-
-    const gap = c.idealMean - c.value; // kg/ha
-    const a = AMENDMENTS[key];
-
-    // Within one standard deviation is already adequate — don't invent work.
-    if (Math.abs(c.z) <= 1) {
-      actions.push({
-        parameter: c.label,
-        status: 'adequate',
-        severity: 'none',
-        message: `${cap(a.nutrient)} is already in the right range for ${cropLabel}.`,
-      });
-      continue;
-    }
-
-    if (gap > 0) {
-      const perAcre = (gap / a.content) * HA_PER_ACRE;
-      actions.push({
-        parameter: c.label,
-        status: 'deficient',
-        severity: Math.abs(c.z) > 2 ? 'high' : 'moderate',
-        gap: round(gap, 1),
-        message:
-          `${cap(a.nutrient)} is about ${round(gap, 0)} kg/ha short of what ${cropLabel} needs ` +
-          `(${c.value} vs about ${c.idealMean}).`,
-        action: `Apply roughly ${round(perAcre, 0)} kg of ${a.name} per acre, split across the season.`,
-      });
-    } else {
-      actions.push({
-        parameter: c.label,
-        status: 'excess',
-        severity: Math.abs(c.z) > 2 ? 'high' : 'moderate',
-        gap: round(gap, 1),
-        message:
-          `${cap(a.nutrient)} is about ${round(-gap, 0)} kg/ha higher than ${cropLabel} needs ` +
-          `(${c.value} vs about ${c.idealMean}).`,
-        action: `Reduce or skip ${a.name} this season — excess ${a.nutrient} wastes money and can delay maturity.`,
-      });
-    }
+  for (const [key, word] of [['N', 'Nitrogen'], ['P', 'Phosphorus'], ['K', 'Potassium']]) {
+    const lv = levels[key];
+    actions.push({
+      parameter: word,
+      status: lv,
+      severity: lv === 'low' ? 'moderate' : 'none',
+      message: !tested[key]
+        ? `${word}: no soil test value — assumed medium.`
+        : lv === 'low' ? `${word} is LOW — dose increased by 25%.`
+        : lv === 'high' ? `${word} is HIGH — dose reduced by 25%, saving money.`
+        : `${word} is MEDIUM — standard dose.`,
+    });
   }
 
-  // pH is corrected with amendments rather than fertiliser.
-  const ph = byFeature.ph;
-  if (ph) {
-    if (Math.abs(ph.z) <= 1) {
-      actions.push({
-        parameter: 'Soil pH',
-        status: 'adequate',
-        severity: 'none',
-        message: `Soil pH of ${ph.value} suits ${cropLabel} well.`,
-      });
-    } else if (ph.value < ph.idealMean) {
-      actions.push({
-        parameter: 'Soil pH',
-        status: 'acidic',
-        severity: ph.value < 5.5 ? 'high' : 'moderate',
-        message: `Soil pH is ${ph.value}, more acidic than the ${ph.idealMin}–${ph.idealMax} ${cropLabel} prefers.`,
-        action:
-          'Apply agricultural lime before sowing — commonly 200–400 kg per acre depending on soil ' +
-          'texture. Re-test after one season, as lime acts slowly.',
-      });
-    } else {
-      actions.push({
-        parameter: 'Soil pH',
-        status: 'alkaline',
-        severity: ph.value > 8.5 ? 'high' : 'moderate',
-        message: `Soil pH is ${ph.value}, more alkaline than the ${ph.idealMin}–${ph.idealMax} ${cropLabel} prefers.`,
-        action:
-          'Apply gypsum, or work in well-rotted organic matter or green manure, to bring pH down ' +
-          'gradually. Elemental sulphur is an option where alkalinity is severe.',
-      });
-    }
+  const [phMin, phMax] = req.ph;
+  if (soil.ph < phMin - 0.3) {
+    const steps = Math.ceil((phMin - soil.ph) / 0.5);
+    const lime = Math.min(2000, steps * (LIME_PER_HALF_PH[soilType] ?? 350));
+    actions.unshift({
+      parameter: 'Soil pH', status: 'acidic', severity: soil.ph < phMin - 0.8 ? 'high' : 'moderate',
+      message: `Soil is acidic (pH ${soil.ph}); ${cropLabel} needs ${phMin}–${phMax}.`,
+      action: `Spread about ${lime} kg agricultural lime per acre 3–4 weeks before sowing. Re-test next season.`,
+    });
+  } else if (soil.ph > phMax + 0.3) {
+    const gypsum = soil.ph > 8.5 ? 1000 : 400;
+    actions.unshift({
+      parameter: 'Soil pH', status: 'alkaline', severity: soil.ph > 8.5 ? 'high' : 'moderate',
+      message: `Soil is alkaline (pH ${soil.ph}); ${cropLabel} needs ${phMin}–${phMax}.`,
+      action: `Apply about ${gypsum} kg gypsum per acre and add organic matter. Use acid-forming fertilisers (ammonium sulphate) where possible.`,
+    });
+  } else {
+    actions.unshift({ parameter: 'Soil pH', status: 'adequate', severity: 'none', message: `Soil pH ${soil.ph} is right for ${cropLabel}.` });
   }
 
-  const priority = { high: 0, moderate: 1, none: 2 };
-  actions.sort((a, b) => priority[a.severity] - priority[b.severity]);
-
-  const issues = actions.filter((a) => a.severity !== 'none');
-
+  const issues = actions.filter((a) => a.severity !== 'none').length;
   return {
     crop: cropLabel,
+    fertilisers,
+    organic: 'Add 4 tonnes of well-rotted farmyard manure (FYM) or 1 tonne vermicompost per acre before ploughing — it improves every nutrient and water holding.',
     actions,
-    summary: issues.length
-      ? `${issues.length} soil ${issues.length === 1 ? 'parameter needs' : 'parameters need'} attention before sowing ${cropLabel}.`
-      : `Your soil is well suited to ${cropLabel} as it is — no corrective action needed.`,
-    disclaimer:
-      'Indicative quantities based on standard nutrient contents. Confirm against your soil ' +
-      'health card and local agricultural extension advice before applying.',
+    summary: issues
+      ? `${issues} soil ${issues === 1 ? 'issue needs' : 'issues need'} attention before sowing ${cropLabel}.`
+      : `Your soil suits ${cropLabel}. Apply the standard fertiliser dose below.`,
+    disclaimer: 'Based on ICAR recommended doses adjusted by soil test rating. Confirm with your Soil Health Card or the local Krishi Vigyan Kendra.',
   };
-}
-
-function cap(s) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function round(v, p) {
-  const f = 10 ** p;
-  return Math.round(v * f) / f;
 }

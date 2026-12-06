@@ -23,7 +23,28 @@ const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const cache = new Map();
 const TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — climate aggregates change slowly.
 
-async function fetchJson(url, { timeout = 15000 } = {}) {
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Climate normals change slowly: persist them on disk for 30 days so restarts and
+// repeated demos don't hit the free API's rate limit.
+const DISK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../.cache');
+const DISK_TTL_MS = 30 * 86400000;
+
+async function fetchJson(url, opts = {}, attempt = 0) {
+  try {
+    return await fetchOnce(url, opts);
+  } catch (err) {
+    if (attempt < 3 && /429|abort/i.test(err.message)) {
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
+      return fetchJson(url, opts, attempt + 1);
+    }
+    throw err;
+  }
+}
+
+async function fetchOnce(url, { timeout = 15000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -35,11 +56,28 @@ async function fetchJson(url, { timeout = 15000 } = {}) {
   }
 }
 
-async function cached(key, producer) {
+async function cached(key, producer, { disk = false } = {}) {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (hit && Date.now() - hit.at < (disk ? DISK_TTL_MS : TTL_MS)) return hit.value;
+  const file = path.join(DISK_DIR, key.replace(/[^a-zA-Z0-9.-]/g, '_') + '.json');
+  if (disk) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Date.now() - saved.at < DISK_TTL_MS) {
+        cache.set(key, saved);
+        return saved.value;
+      }
+    } catch { /* no cache yet */ }
+  }
   const value = await producer();
-  cache.set(key, { at: Date.now(), value });
+  const entry = { at: Date.now(), value };
+  cache.set(key, entry);
+  if (disk) {
+    try {
+      fs.mkdirSync(DISK_DIR, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(entry));
+    } catch { /* cache is best-effort */ }
+  }
   return value;
 }
 
@@ -139,6 +177,59 @@ export async function getSeasonalConditions(latitude, longitude) {
       },
     };
   });
+}
+
+/**
+ * Monthly climate normals over the last 3 years at the farm's coordinates (ERA5).
+ * Crops are judged on their OWN season — chickpea on Nov–Mar, rice on Jun–Oct — rather
+ * than on a 12-month average that blurs monsoon and winter together.
+ *
+ * Returns months[0..11] = { t, tmax, rh, rain } where rain is the mean monthly total (mm).
+ */
+export async function getClimatology(latitude, longitude) {
+  const key = `clim:${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+  return cached(key, async () => {
+    const end = new Date(Date.now() - 7 * 86400000);
+    const start = new Date(end.getTime() - 3 * 365 * 86400000);
+    const url =
+      `${ARCHIVE_URL}?latitude=${latitude}&longitude=${longitude}` +
+      `&start_date=${isoDate(start)}&end_date=${isoDate(end)}` +
+      `&daily=temperature_2m_mean,temperature_2m_max,relative_humidity_2m_mean,precipitation_sum&timezone=auto`;
+
+    const data = await fetchJson(url, { timeout: 30000 });
+    const d = data.daily ?? {};
+    const acc = Array.from({ length: 12 }, () => ({ t: 0, tmax: 0, rh: 0, rain: 0, n: 0 }));
+    (d.time ?? []).forEach((date, i) => {
+      const t = d.temperature_2m_mean?.[i];
+      const rh = d.relative_humidity_2m_mean?.[i];
+      if (t == null || rh == null) return;
+      const m = acc[Number(date.slice(5, 7)) - 1];
+      m.t += t;
+      m.tmax += d.temperature_2m_max?.[i] ?? t;
+      m.rh += rh;
+      m.rain += d.precipitation_sum?.[i] ?? 0;
+      m.n += 1;
+    });
+    if (acc.some((m) => m.n === 0)) throw new Error('Incomplete climate data for these coordinates');
+
+    const DAYS = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const months = acc.map((m, i) => ({
+      t: round(m.t / m.n, 1),
+      tmax: round(m.tmax / m.n, 1),
+      rh: round(m.rh / m.n, 0),
+      rain: round((m.rain / m.n) * DAYS[i], 0), // mean daily × days = mean monthly total
+    }));
+    const annualRain = months.reduce((a, m) => a + m.rain, 0);
+    return {
+      months,
+      annualRain: round(annualRain, 0),
+      meanTemp: round(months.reduce((a, m) => a + m.t, 0) / 12, 1),
+      meanHumidity: round(months.reduce((a, m) => a + m.rh, 0) / 12, 0),
+      elevation: data.elevation ?? null,
+      source: 'Open-Meteo ERA5 reanalysis, 3-year monthly normals',
+      window: { from: isoDate(start), to: isoDate(end) },
+    };
+  }, { disk: true });
 }
 
 /** Live conditions and short forecast — displayed to the user, not fed to the model. */

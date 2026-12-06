@@ -1,112 +1,92 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { Warn, Sprout, Clock, ArrowOut } from '../components/Icons.jsx';
-
-const VERDICT = { high: 'Strong', moderate: 'Partial', low: 'Weak' };
+import { useLang } from '../lib/i18n.jsx';
+import { Hills } from '../components/Art.jsx';
+import { Trash, Arrow } from '../components/Icons.jsx';
 
 export default function History() {
-  const [history, setHistory] = useState(null);
+  const { t } = useLang();
+  const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    api.history().then((d) => setHistory(d.history)).catch((e) => setError(e.message));
-  }, []);
+  const load = () => api.history().then(setData).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
 
-  if (error) return <div className="note bad"><i><Warn size={15} /></i><span>{error}</span></div>;
-  if (!history) return <div className="spinner">Loading…</div>;
+  async function remove(id) {
+    await api.remove(id);
+    load();
+  }
 
-  const strong = history.filter((h) => h.top?.[0]?.reliability === 'high').length;
+  const a = data?.analytics;
+  const maxN = Math.max(1, ...(a?.topCrops ?? []).map((c) => c.n));
 
   return (
     <>
-      <div className="page-top">
-        <div>
-          <h1 className="display">Past <strong>recommendations</strong></h1>
-          <p className="lede">
-            Every recommendation is kept with the soil and climate values it was based on, so it
-            can be reviewed exactly as it was given.
-          </p>
-        </div>
-
-        {history.length > 0 && (
-          <div className="figures">
-            <div className="figure">
-              <span className="n">{history.length}</span>
-              <span className="k"><i><Clock size={11} /></i> Runs</span>
+      <div className="page-head"><Hills /><div><h1>{t('nav_history')}</h1><p>Every plan you have made, and how your advice has changed over time.</p></div></div>
+      <div className="wrap lift stack">
+        {error && <div className="panel"><div className="err">{error}</div></div>}
+        {!data && !error && <div className="panel loader"><i /></div>}
+        {data && data.history.length === 0 && (
+          <div className="panel"><p>No plans yet.</p><Link to="/recommend" className="btn sun" style={{ marginTop: 14 }}>{t('find')} <Arrow /></Link></div>
+        )}
+        {a && a.total > 0 && (
+          <div className="split">
+            <div className="panel">
+              <div className="section-title"><h3>Most recommended</h3><span className="muted small">{a.total} plans</span></div>
+              <div className="hbars">
+                {a.topCrops.slice(0, 6).map((c) => (
+                  <div key={c.crop}><span>{c.label}</span><div className="meter"><i style={{ width: `${(c.n / maxN) * 100}%` }} /></div><b>{c.n}</b></div>
+                ))}
+              </div>
             </div>
-            <div className="figure">
-              <span className="n">{strong}</span>
-              <span className="k"><i><Sprout size={11} /></i> Strong matches</span>
+            <div className="panel">
+              <div className="section-title"><h3>Soil over time</h3><span className="muted small">N · P · K</span></div>
+              <Trend points={a.soilTrend} />
             </div>
           </div>
         )}
+        {data?.history.length > 0 && (
+          <div className="panel">
+            {data.history.map((h) => (
+              <div className="hist" key={h.id}>
+                <div>
+                  <b>{new Date(h.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b>
+                  <div className="small muted">{h.location?.label?.split(',').slice(0, 2).join(',') || '—'} · {h.season === 'all' ? 'Any season' : h.season}</div>
+                </div>
+                <div className="crops">
+                  {h.top.map((c, i) => <span key={c.crop} className={`pill ${i === 0 ? 'first' : ''}`}>{c.label} {Math.round(c.match)}%</span>)}
+                </div>
+                <div className="row">
+                  <Link to={`/result/${h.id}`} className="btn ghost" style={{ padding: '9px 16px' }}>Open</Link>
+                  <button className="icon-btn" title="Delete" onClick={() => remove(h.id)}><Trash size={16} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
+    </>
+  );
+}
 
-      {!history.length ? (
-        <div className="card center" style={{ padding: '54px 24px' }}>
-          <h2>Nothing here yet</h2>
-          <p className="lede" style={{ margin: '8px auto 20px' }}>
-            Your recommendations will be listed here once you run the first one.
-          </p>
-          <Link to="/" className="btn gold">
-            Get your first recommendation <ArrowOut size={15} />
-          </Link>
-        </div>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Location</th>
-                <th className="num">N · P · K · pH</th>
-                <th className="num">Climate</th>
-                <th>Top 3 crops</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((h, i) => (
-                <tr key={h.id} className={i === 0 ? 'pick' : ''}>
-                  <td>
-                    <b>
-                      {new Date(h.createdAt).toLocaleDateString('en-IN', {
-                        day: 'numeric', month: 'short', year: 'numeric',
-                      })}
-                    </b>
-                    <div className="tiny muted">
-                      {new Date(h.createdAt).toLocaleTimeString('en-IN', {
-                        hour: '2-digit', minute: '2-digit',
-                      })}
-                    </div>
-                  </td>
-                  <td>{h.location?.label || '—'}</td>
-                  <td className="num">
-                    {h.soil.N} · {h.soil.P} · {h.soil.K} · {h.soil.ph}
-                  </td>
-                  <td className="num">
-                    {h.weather.temperature}°C
-                    <div className="tiny muted">{h.weather.rainfall} mm/mo</div>
-                  </td>
-                  <td>
-                    <div className="row" style={{ gap: 6 }}>
-                      {h.top.map((t, n) => (
-                        <span
-                          key={t.crop}
-                          className={`badge ${n === 0 ? t.reliability : 'neutral'}`}
-                          title={`${VERDICT[t.reliability]} match`}
-                        >
-                          {t.label ?? t.crop}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+function Trend({ points }) {
+  if (!points?.length) return null;
+  const W = 400, H = 120, keys = [['N', '#4f6527'], ['P', '#e6b520'], ['K', '#a4472b']];
+  const max = Math.max(1, ...points.flatMap((p) => [p.N, p.P, p.K].filter(Number.isFinite)));
+  const x = (i) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * (W - 20) + 10);
+  const y = (v) => H - 10 - (v / max) * (H - 20);
+  return (
+    <>
+      <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        {keys.map(([k, c]) => (
+          <g key={k}>
+            <polyline fill="none" stroke={c} strokeWidth="2.5" points={points.map((p, i) => `${x(i)},${y(p[k] ?? 0)}`).join(' ')} />
+            {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p[k] ?? 0)} r="3.5" fill={c} />)}
+          </g>
+        ))}
+      </svg>
+      <div className="row small">{keys.map(([k, c]) => <span key={k}><span className="chip-dot" style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 9, background: c, marginRight: 6 }} />{k}</span>)}</div>
     </>
   );
 }

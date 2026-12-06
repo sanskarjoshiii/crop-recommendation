@@ -56,4 +56,7 @@ export const api = {
   customize: (id, body) => request(`/predict/${id}/customize`, { method: 'POST', body }),
   explainCrop: (id, crop) => request(`/predict/${id}/explain/${crop}`),
   history: () => request('/predict/history'),
+  result: (id) => request(`/predict/${id}`),
+  remove: (id) => request(`/predict/${id}`, { method: 'DELETE' }),
+  prices: () => request('/predict/market/prices'),
 };

@@ -1,0 +1,199 @@
+import { REQUIREMENTS, SEASON_OF, SOWING } from '../data/cropRequirements.js';
+import { metaFor } from '../data/cropMeta.js';
+import { getModel } from './model.js';
+
+/**
+ * Crop suitability engine — explainable by construction.
+ *
+ * Each crop gets a score in [0,1] for every factor (temperature, water, cold, humidity,
+ * altitude, pH, soil type, N, P, K). The overall match is a weighted geometric mean:
+ *
+ *     log(match) = Σᵢ wᵢ · log(sᵢ)
+ *
+ * which is additive, so each factor's contribution wᵢ·log(sᵢ) is its exact Shapley value
+ * against a "perfect conditions" baseline (match = 100%). Nothing is approximated, and the
+ * contributions provably sum to the result — the same guarantee the Naive Bayes design
+ * relied on, now applied to real-world agronomic requirements.
+ *
+ * Climate is evaluated over each crop's OWN growing months from 3-year ERA5 normals.
+ * Irrigation covers a rainfall shortfall (but not waterlogging from excess rain).
+ * N/P/K carry low weight: unlike climate, they are corrected with fertiliser.
+ */
+
+const W = { temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, N: 0.15, P: 0.15, K: 0.15 };
+const FLOOR = 0.03;
+
+/** Trapezoid membership: 0 at a / d, 1 between b and c. null bounds mean "no limit". */
+function trap(v, a, b, c, d) {
+  if (b != null && v < b) return a == null ? 1 : Math.max(FLOOR, (v - a) / (b - a));
+  if (c != null && v > c) return d == null ? 1 : Math.max(FLOOR, (d - v) / (d - c));
+  // Inside the optimum, favour the centre slightly so ideal crops don't all tie at 100%.
+  if (b != null && c != null && c > b) return 1 - 0.1 * ((v - (b + c) / 2) / ((c - b) / 2)) ** 2;
+  return 1;
+}
+
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+const r1 = (v) => Math.round(v * 10) / 10;
+const status = (s) => (s >= 0.82 ? 'good' : s >= 0.5 ? 'ok' : 'poor');
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function seasonLabel(months) {
+  return months.length === 12 ? 'all year' : `${MONTH[months[0] - 1]}–${MONTH[months.at(-1) - 1]}`;
+}
+
+/**
+ * @param crop    crop key
+ * @param ctx     { climate, soil:{N,P,K,ph}, irrigated, soilType, elevation }
+ */
+export function scoreCrop(crop, ctx) {
+  const req = REQUIREMENTS[crop];
+  const meta = metaFor(crop);
+  const { climate, soil, irrigated, soilType } = ctx;
+  const ms = req.months.map((m) => climate.months[m - 1]);
+  const perennial = req.months.length === 12;
+  const period = seasonLabel(req.months);
+  const factors = [];
+
+  const add = (key, label, score, value, needs, note) => {
+    factors.push({ key, label, score: r1(score * 100) / 100, weight: W[key], contribution: W[key] * Math.log(score), value, needs, status: status(score), note });
+  };
+
+  // Temperature — mean over the crop's own season.
+  const [ta, tb, tc, td] = req.temp;
+  const T = mean(ms.map((m) => m.t));
+  const sT = trap(T, ta, tb, tc, td);
+  add('temperature', 'Temperature', sT, `${r1(T)} °C`, `${tb}–${tc} °C`,
+    sT >= 0.85 ? `Temperature during ${period} (${r1(T)} °C) is ideal.`
+      : T < tb ? `Too cold during ${period} — averages ${r1(T)} °C, needs ${tb}–${tc} °C.`
+      : `Too hot during ${period} — averages ${r1(T)} °C, needs ${tb}–${tc} °C.`);
+
+  // Water — season rainfall; rabi crops also draw on moisture stored from the monsoon.
+  const [wMin, wMax, wExcess] = req.water;
+  let rain = ms.reduce((a, m) => a + m.rain, 0);
+  const isRabi = SEASON_OF(crop) === 'Rabi';
+  if (isRabi) {
+    const monsoon = [7, 8, 9, 10].reduce((a, m) => a + climate.months[m - 1].rain, 0);
+    // Black / clay soils store far more monsoon moisture than sandy ones.
+    const store = { black: [0.35, 200], clay: [0.35, 200], sandy: [0.1, 60] }[soilType] ?? [0.25, 150];
+    rain += Math.min(store[1], store[0] * monsoon);
+  }
+  const wetScore = trap(rain, null, null, wMax, wExcess * 1.6);
+  let dryScore = trap(rain, wMin * 0.4, wMin, null, null);
+  // Perennials must also survive the dry months, not just receive enough rain overall.
+  const dryMonths = climate.months.filter((m) => m.rain < 40).length;
+  if (req.dryMonths != null) dryScore = Math.min(dryScore, trap(dryMonths, null, null, req.dryMonths, req.dryMonths + 5));
+  const covered = irrigated && !req.rainfedOnly;
+  const sW = Math.min(wetScore, covered ? 1 : dryScore);
+  const shortfall = Math.max(0, wMin - rain);
+  add('water', 'Water', sW, `${Math.round(rain)} mm`, `${wMin}–${wMax} mm`,
+    wetScore < 0.85 ? `Too much rain (${Math.round(rain)} mm in ${period}) — risk of waterlogging and disease.`
+      : dryScore < 0.85 && covered && shortfall === 0 ? `Your irrigation carries it through ${dryMonths} dry months.`
+      : dryScore < 0.85 && !covered && shortfall === 0 ? `${dryMonths} dry months a year — needs irrigation to survive them.`
+      : shortfall > 0 && covered ? `Rain gives ${Math.round(rain)} mm; your irrigation must supply about ${Math.round(shortfall)} mm more.`
+      : shortfall > 0 ? `Rain gives only ${Math.round(rain)} mm in ${period}; crop needs ${wMin}+ mm. Needs irrigation.`
+      : `Rainfall (${Math.round(rain)} mm in ${period}) meets the crop's needs.`);
+
+  // Cold — frost-tender perennials need a mild winter; apple needs a cold one.
+  if (req.cold) {
+    const coldest = Math.min(...climate.months.map((m) => m.t));
+    const sC = req.cold.min ? trap(coldest, req.cold.min[0], req.cold.min[1], null, null) : trap(coldest, null, null, req.cold.max[0], req.cold.max[1]);
+    add('cold', req.cold.max ? 'Winter chill' : 'Winter cold', sC, `${r1(coldest)} °C`,
+      req.cold.min ? `above ${req.cold.min[1]} °C` : `below ${req.cold.max[0]} °C`,
+      sC >= 0.85 ? `Winter (coldest month ${r1(coldest)} °C) suits this crop.`
+        : req.cold.max ? `Winters are not cold enough (${r1(coldest)} °C) — it needs a chilling period below ${req.cold.max[0]} °C.`
+        : `Winters are too cold (${r1(coldest)} °C) — frost can damage this crop.`);
+  }
+
+  // Humidity — only where it matters (disease in dry-climate crops, need in tropical ones).
+  if (req.humidity) {
+    const [hMin, hMax] = req.humidity;
+    const H = mean(ms.map((m) => m.rh));
+    const sH = trap(H, hMin == null ? null : hMin - 25, hMin, hMax, hMax == null ? null : hMax + 20);
+    add('humidity', 'Humidity', sH, `${Math.round(H)} %`, hMin != null ? `above ${hMin} %` : `below ${hMax} %`,
+      sH >= 0.85 ? `Humidity (${Math.round(H)} %) suits the crop.`
+        : hMax != null && H > hMax ? `Air is too humid (${Math.round(H)} %) — high disease pressure.`
+        : `Air is too dry (${Math.round(H)} %) for this crop.`);
+  }
+
+  // Altitude — decides coffee, apple, coconut.
+  if (req.elevation && ctx.elevation != null) {
+    const [ea, eb, ec, ed] = req.elevation;
+    const E = ctx.elevation;
+    const sE = trap(E, ea, eb, ec, ed);
+    add('elevation', 'Altitude', sE, `${Math.round(E)} m`, `${eb}–${ec} m`,
+      sE >= 0.85 ? `Altitude (${Math.round(E)} m) suits this crop.`
+        : E < eb ? `Farm is too low (${Math.round(E)} m) — grown best at ${eb}–${ec} m.`
+        : `Farm is too high (${Math.round(E)} m) — grown best at ${eb}–${ec} m.`);
+  }
+
+  // Soil pH — real crop range.
+  const [pa, pb] = req.ph;
+  const sP = trap(soil.ph, pa - 1.2, pa, pb, pb + 1.2);
+  add('ph', 'Soil pH', sP, `${soil.ph}`, `${pa}–${pb}`,
+    sP >= 0.85 ? `Soil pH ${soil.ph} is right for this crop.`
+      : soil.ph < pa ? `Soil is too acidic (pH ${soil.ph}) — needs ${pa}–${pb}. Lime can fix this.`
+      : `Soil is too alkaline (pH ${soil.ph}) — needs ${pa}–${pb}. Gypsum / organic matter helps.`);
+
+  // Soil type from the farm profile.
+  if (soilType && soilType !== 'other') {
+    const sS = req.soils.good.includes(soilType) ? 1 : req.soils.poor.includes(soilType) ? 0.5 : 0.8;
+    add('soilType', 'Soil type', sS, cap(soilType), req.soils.good.map(cap).join(', '),
+      sS === 1 ? `${cap(soilType)} soil is well suited.` : sS === 0.5 ? `${cap(soilType)} soil is poorly suited.` : `${cap(soilType)} soil is acceptable.`);
+  }
+
+  // N / P / K vs the crop's profile in the dataset (Naive Bayes class statistics).
+  // Skipped entirely when the farmer has no soil test: guessing would bias the ranking.
+  const p = getModel().params.get(crop);
+  ['N', 'P', 'K'].forEach((n, j) => {
+    if (!ctx.soilKnown?.[n]) return;
+    const mu = p.mean[j];
+    // The synthetic data's per-crop spread is unrealistically narrow; widen it.
+    const sd = Math.max(Math.sqrt(p.variance[j]), 0.25 * mu, 10);
+    const z = (soil[n] - mu) / sd;
+    const s = Math.max(FLOOR, 1 / (1 + (z / 3) ** 2));
+    const name = { N: 'Nitrogen', P: 'Phosphorus', K: 'Potassium' }[n];
+    add(n, name, s, levelWord(soil[n], n), `~${Math.round(mu)}`,
+      s >= 0.85 ? `${name} level suits this crop.` : z < 0 ? `${name} is low for this crop — fertiliser will fix it.` : `${name} is more than this crop needs — reduce fertiliser.`);
+  });
+
+  const logMatch = factors.reduce((a, f) => a + f.contribution, 0);
+  const match = Math.exp(logMatch);
+  const season = SEASON_OF(crop);
+
+  return {
+    crop,
+    label: meta.label,
+    match: Math.round(match * 1000) / 10,
+    rating: match >= 0.75 ? 'excellent' : match >= 0.55 ? 'good' : match >= 0.35 ? 'possible' : 'poor',
+    season,
+    period,
+    sowing: SOWING[season],
+    needsIrrigation: !covered && dryScore < 0.85,
+    irrigationShortfall: Math.round(shortfall),
+    factors,
+    explanation: {
+      baseline: 0,
+      logMatch: Math.round(logMatch * 10000) / 10000,
+      exact: Math.abs(factors.reduce((a, f) => a + f.contribution, 0) - logMatch) < 1e-9,
+    },
+    strengths: factors.filter((f) => f.status === 'good' && f.weight >= 0.4).map((f) => f.note).slice(0, 3),
+    concerns: factors.filter((f) => f.status !== 'good').sort((a, b) => a.contribution - b.contribution).map((f) => f.note).slice(0, 3),
+    meta: { key: crop, ...meta },
+  };
+}
+
+export function rankCrops(ctx, { season = null } = {}) {
+  return Object.keys(REQUIREMENTS)
+    .map((c) => scoreCrop(c, ctx))
+    .filter((r) => !season || season === 'all' || r.season.toLowerCase() === season.toLowerCase())
+    .sort((a, b) => b.match - a.match);
+}
+
+function levelWord(v, n) {
+  const cut = { N: [45, 90], P: [30, 70], K: [25, 60] }[n];
+  return v < cut[0] ? 'Low' : v < cut[1] ? 'Medium' : 'High';
+}
+
+function cap(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -1,12 +1,17 @@
 import { useEffect, useState, createContext, useContext } from 'react';
-import { Routes, Route, Navigate, NavLink, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, NavLink, Link, useNavigate } from 'react-router-dom';
 import { api, getToken, setToken } from './lib/api.js';
-import { Bell, Gear, Logout } from './components/Icons.jsx';
+import { LangProvider, LangSwitch, useLang } from './lib/i18n.jsx';
+import { Logo } from './components/Art.jsx';
+import { Logout } from './components/Icons.jsx';
 
+import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import ProfilePage from './pages/Profile.jsx';
 import Predict from './pages/Predict.jsx';
 import History from './pages/History.jsx';
+import Market from './pages/Market.jsx';
+import SavedResult from './pages/SavedResult.jsx';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -16,128 +21,68 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Restore the session on load, if a token is still valid.
   useEffect(() => {
-    if (!getToken()) {
-      setLoading(false);
-      return;
-    }
-    api
-      .me()
-      .then(({ user, profile }) => {
-        setUser(user);
-        setProfile(profile);
-      })
+    if (!getToken()) return setLoading(false);
+    api.me()
+      .then(({ user, profile }) => { setUser(user); setProfile(profile); })
       .catch(() => setToken(null))
       .finally(() => setLoading(false));
   }, []);
 
-  const signIn = (token, user, profile = null) => {
-    setToken(token);
-    setUser(user);
-    setProfile(profile);
-  };
+  const signIn = (token, u, p = null) => { setToken(token); setUser(u); setProfile(p); };
+  const signOut = () => { setToken(null); setUser(null); setProfile(null); };
 
-  const signOut = () => {
-    setToken(null);
-    setUser(null);
-    setProfile(null);
-  };
+  if (loading) return <div className="loader" style={{ minHeight: '100vh', background: 'var(--olive-900)' }}><i /></div>;
+
+  const guard = (el) => (user ? el : <Navigate to="/login" replace />);
+  const needsFarm = (el) => guard(profile ? el : <Navigate to="/farm" replace />);
 
   return (
-    <AuthContext.Provider value={{ user, profile, setProfile, signIn, signOut }}>
-      <div className="stage">
-        <div className="shell">
-          {loading ? (
-            <div className="spinner">Loading…</div>
-          ) : (
-            <>
-              {user ? <Nav /> : <PlainNav />}
-              <div className="shell-body">
-                <Routes>
-                  <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
-                  <Route path="/profile" element={<Protected><ProfilePage /></Protected>} />
-                  <Route path="/history" element={<Protected><History /></Protected>} />
-                  <Route
-                    path="/"
-                    element={
-                      <Protected>
-                        {/* A prediction needs coordinates, so route to the profile first. */}
-                        {profile ? <Predict /> : <Navigate to="/profile" replace />}
-                      </Protected>
-                    }
-                  />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </AuthContext.Provider>
+    <LangProvider>
+      <AuthContext.Provider value={{ user, profile, setProfile, signIn, signOut }}>
+        <Routes>
+          <Route path="/" element={user ? <Navigate to="/recommend" replace /> : <Landing />} />
+          <Route path="/login" element={user ? <Navigate to="/recommend" replace /> : <Login />} />
+          <Route path="/farm" element={guard(<Shell><ProfilePage /></Shell>)} />
+          <Route path="/recommend" element={needsFarm(<Shell><Predict /></Shell>)} />
+          <Route path="/result/:id" element={guard(<Shell><SavedResult /></Shell>)} />
+          <Route path="/history" element={guard(<Shell><History /></Shell>)} />
+          <Route path="/market" element={guard(<Shell><Market /></Shell>)} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthContext.Provider>
+    </LangProvider>
   );
 }
 
-function Protected({ children }) {
-  const { user } = useAuth();
-  return user ? children : <Navigate to="/login" replace />;
-}
-
-function initials(name = '') {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
-function Nav() {
+function Shell({ children }) {
   const { user, profile, signOut } = useAuth();
+  const { t } = useLang();
   const navigate = useNavigate();
+  const items = [['/recommend', t('nav_recommend')], ['/farm', t('nav_farm')], ['/market', t('nav_market')], ['/history', t('nav_history')]];
 
   return (
-    <header className="nav">
-      <span className="logo">Kisan<b style={{ fontWeight: 800 }}>AI</b></span>
-
-      <nav className="nav-group">
-        <NavLink to="/" end>Recommend</NavLink>
-        <NavLink to="/profile">Farm Profile</NavLink>
-        <NavLink to="/history">History</NavLink>
-      </nav>
-
-      <div className="nav-actions">
-        <button className="icon-btn" title="Notifications" type="button"><Bell /></button>
-        <button className="icon-btn" title="Settings" type="button" onClick={() => navigate('/profile')}>
-          <Gear />
-        </button>
-        <div className="nav-user">
-          <span className="avatar">{initials(user.name)}</span>
-          <span className="who">
+    <>
+      <header className="topbar solid">
+        <Link to="/recommend" className="brand"><Logo /> Kisan<b>AI</b></Link>
+        <nav className="links">
+          {items.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}
+        </nav>
+        <div className="bar-end">
+          <LangSwitch />
+          <div className="who">
             {user.name.split(' ')[0]}
-            <span>{profile?.district || profile?.state || 'No location set'}</span>
-          </span>
+            <small>{profile?.district || profile?.state || '—'}</small>
+          </div>
+          <button className="bar-square" title={t('logout')} onClick={() => { signOut(); navigate('/'); }}>
+            <Logout size={20} />
+          </button>
         </div>
-        <button
-          className="icon-btn solid"
-          title="Sign out"
-          type="button"
-          onClick={() => {
-            signOut();
-            navigate('/login');
-          }}
-        >
-          <Logout />
-        </button>
-      </div>
-    </header>
-  );
-}
-
-function PlainNav() {
-  return (
-    <header className="nav">
-      <span className="logo">Kisan<b style={{ fontWeight: 800 }}>AI</b></span>
-    </header>
+      </header>
+      <main className="page">{children}</main>
+      <nav className="mobile-nav">
+        {items.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}
+      </nav>
+    </>
   );
 }

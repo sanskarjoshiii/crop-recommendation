@@ -263,21 +263,29 @@ client/
 
 ## 7. Status
 
-Mid-semester scope is **complete and verified end to end** (26/26 checks passing):
+**All phases complete** — `npm run smoke` 32/32, `npm run check:predict` 14/14 real districts.
 
 | Feature | State |
 |---|---|
 | Registration, login, JWT sessions | done |
-| Detailed location capture — GPS, place search, manual, full admin hierarchy | done |
-| Automatic weather retrieval from coordinates | done |
-| Trained classifier, 99.27% top-1 / 100% top-3 | done |
-| Top-3 recommendation with confidence | done |
-| Exact Shapley explanations per crop | done |
-| Absolute reliability assessment | done |
-| Customisation by budget, duration and crop preference | done |
-| Soil improvement guidance | done |
-| Prediction history | done |
-| **Profit & market-price prediction** | **end-semester** |
+| Farm setup — GPS / village search, water source, soil type (tap choices) | done |
+| **Real-world accuracy fix** — crops scored on ICAR/FAO requirements over their own season, from 3-year ERA5 monthly normals, irrigation-aware | done |
+| Soil Health Card input as Low / Medium / High or kg/ha; works with no soil test | done |
+| Top-3 with match %, plain-language reasons, exact factor attributions | done |
+| Season filter — Kharif / Rabi / Zaid / Orchard | done |
+| **Phase 4** — mandi prices (live Agmarknet via data.gov.in, MSP fallback), yield & profit per acre, profit-weighted ranking | done |
+| **Phase 5** — fertiliser in bags (soil-test-adjusted RDF, DAP N-credit), lime/gypsum by soil, organic advice | done |
+| History with analytics, reopen and delete; printable report | done |
+| Landing page, new olive/sun theme, English / Hindi / Marathi | done |
 
-See [PLAN.md](PLAN.md) for the full phase breakdown, the reasoning behind each decision, and an
-honest account of the system's limitations.
+### Why the climate model changed
+
+The Kaggle dataset's temperature / humidity / rainfall columns are synthetic (chickpea at 17 % humidity,
+apple at 23 °C). Trained on them, the classifier recommended coffee for Pune and Ludhiana. Climate is now
+scored against documented crop requirements ([cropRequirements.js](server/src/data/cropRequirements.js))
+for each crop's own growing months; the dataset still supplies per-crop N-P-K profiles. The match is
+`exp(Σ wᵢ·log sᵢ)`, so every factor's contribution is exact and they sum to the result.
+
+### Optional live prices
+
+Set `DATA_GOV_API_KEY` in `server/.env` (free key from data.gov.in). Without it, MSP / reference prices are used.

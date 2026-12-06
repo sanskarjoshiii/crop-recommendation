@@ -1,4 +1,5 @@
 import { CROP_META, metaFor } from '../data/cropMeta.js';
+import { estimateProfit } from './market.js';
 
 /**
  * Constraint engine for the customisation step.
@@ -13,8 +14,9 @@ import { CROP_META, metaFor } from '../data/cropMeta.js';
  */
 
 const WEIGHTS = {
-  suitability: 0.6, // agronomic fit from the model
-  budget: 0.25,
+  suitability: 0.45, // agronomic match for this farm
+  profit: 0.25, // Phase 4: expected profit per acre
+  budget: 0.15,
   duration: 0.15,
 };
 
@@ -40,10 +42,11 @@ export function suitabilityFromZ(maxAbsZ) {
 }
 
 /**
- * @param candidates [{ crop, probability, maxAbsZ }] — all 22 crops
+ * @param candidates [{ crop, match }] — all 22 crops from the suitability engine
  * @param constraints { budgetPerAcre, maxDurationDays, preferredCrops, farmSize }
+ * @param prices      { crop: priceInfo } from market.js
  */
-export function applyConstraints(candidates, constraints = {}) {
+export function applyConstraints(candidates, constraints = {}, prices = {}) {
   const {
     budgetPerAcre = null,
     maxDurationDays = null,
@@ -55,9 +58,10 @@ export function applyConstraints(candidates, constraints = {}) {
   const feasible = [];
   const infeasible = [];
 
-  for (const { crop, probability, maxAbsZ } of candidates) {
+  for (const { crop, match } of candidates) {
     const meta = metaFor(crop);
-    const suitability = suitabilityFromZ(maxAbsZ);
+    const suitability = match / 100;
+    const profit = estimateProfit(meta, prices[crop], match, farmSize);
     const totalCost = meta.costPerAcre != null ? meta.costPerAcre * farmSize : null;
     const reasons = [];
 
@@ -86,9 +90,9 @@ export function applyConstraints(candidates, constraints = {}) {
       crop,
       label: meta.label,
       category: meta.category,
-      probability,
+      match,
       suitability: round(suitability, 4),
-      maxAbsZ: round(maxAbsZ, 2),
+      profit,
       durationDays: meta.durationDays,
       costPerAcre: meta.costPerAcre,
       totalCost,
@@ -115,14 +119,22 @@ export function applyConstraints(candidates, constraints = {}) {
         ? 0.5
         : clamp01(1 - meta.durationDays / maxDurationDays);
 
+    entry.profitPerAcre = profit?.profitPerAcre ?? 0;
     entry.budgetFit = round(budgetFit, 3);
     entry.durationFit = round(durationFit, 3);
-    entry.score = round(
-      WEIGHTS.suitability * suitability + WEIGHTS.budget * budgetFit + WEIGHTS.duration * durationFit,
+    feasible.push(entry);
+  }
+
+  // Profit is scored relative to the best feasible option, so it is comparable.
+  const best = Math.max(1, ...feasible.map((e) => e.profitPerAcre));
+  for (const e of feasible) {
+    // Weak matches can't win on price alone: profit only counts in proportion to fit.
+    e.profitFit = round(clamp01(e.profitPerAcre / best) * e.suitability, 3);
+    e.score = round(
+      WEIGHTS.suitability * e.suitability + WEIGHTS.profit * e.profitFit +
+        WEIGHTS.budget * e.budgetFit + WEIGHTS.duration * e.durationFit,
       4
     );
-
-    feasible.push(entry);
   }
 
   feasible.sort((a, b) => b.score - a.score);

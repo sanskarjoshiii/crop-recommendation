@@ -2,254 +2,246 @@ import express from 'express';
 import Profile from '../models/Profile.js';
 import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getModel, getRanges, getStats } from '../ml/model.js';
-import { FEATURES, SOIL_FEATURES, FEATURE_LABELS, FEATURE_UNITS } from '../ml/dataset.js';
-import { getSeasonalConditions } from '../services/weather.js';
+import { getStats } from '../ml/model.js';
+import { rankCrops, scoreCrop } from '../ml/suitability.js';
+import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
+import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
 import { buildSoilAdvice } from '../services/soilAdvice.js';
+import { normaliseSoil } from '../services/soilScale.js';
+import { getPrices, estimateProfit, REFERENCE_PRICES } from '../services/market.js';
 import { metaFor, CROP_META } from '../data/cropMeta.js';
 
 const router = express.Router();
+const SEASONS = ['all', 'kharif', 'rabi', 'zaid', 'orchard'];
 
-/** Everything the UI needs to render forms and sliders, derived from the data itself. */
 router.get('/meta', (req, res) => {
-  const ranges = getRanges();
   res.json({
     model: getStats(),
-    soilInputs: SOIL_FEATURES.map((f) => ({
-      key: f,
-      label: FEATURE_LABELS[f],
-      unit: FEATURE_UNITS[f],
-      min: round(ranges[f].min, 1),
-      max: round(ranges[f].max, 1),
-    })),
-    featureRanges: ranges,
+    seasons: SEASONS,
     crops: Object.entries(CROP_META).map(([key, m]) => ({ key, ...m })),
     bounds: constraintBounds(),
+    typicalPh: TYPICAL_PH,
+    livePrices: !!process.env.DATA_GOV_API_KEY,
   });
 });
 
-/**
- * The main prediction endpoint.
- *
- * Soil comes from the user; weather is derived from their saved coordinates. Returns the
- * top 3 crops, each with exact Shapley attributions, an absolute reliability assessment,
- * and soil improvement guidance for the leading recommendation.
- */
+/** Builds the scoring context from a profile and the farmer's soil input. */
+async function buildContext(profile, body = {}) {
+  const input = body.soil ?? body;
+  const { soil, levels } = normaliseSoil(input);
+  const has = (v) => v != null && v !== '' && !(typeof v === 'object' && !v.level && (v.value == null || v.value === ''));
+  const soilKnown = { N: has(input.N), P: has(input.P), K: has(input.K), ph: has(input.ph) };
+
+  const ph = Number(input.ph);
+  soil.ph = soilKnown.ph && Number.isFinite(ph) ? ph : TYPICAL_PH[profile.soilType] ?? 7;
+  if (soil.ph < 3.5 || soil.ph > 10) throw Object.assign(new Error('Soil pH must be between 3.5 and 10'), { status: 400 });
+
+  const climate = await getClimatology(profile.latitude, profile.longitude);
+  return {
+    climate,
+    soil,
+    levels,
+    soilKnown,
+    irrigated: profile.irrigation !== 'rainfed',
+    irrigation: profile.irrigation,
+    soilType: profile.soilType,
+    elevation: profile.elevation ?? climate.elevation,
+    state: profile.state,
+    farmSize: profile.farmSize || 1,
+  };
+}
+
+function enrich(result, ctx, prices) {
+  const meta = metaFor(result.crop);
+  return {
+    ...result,
+    profit: estimateProfit(meta, prices[result.crop], result.match, ctx.farmSize),
+    soilAdvice: buildSoilAdvice(ctx.soil, ctx.levels, result.crop, meta.label, {
+      soilType: ctx.soilType, tested: ctx.soilKnown, farmSize: ctx.farmSize,
+    }),
+  };
+}
+
 router.post('/', requireAuth, async (req, res, next) => {
   try {
     const profile = await Profile.findOne({ user: req.user._id });
-    if (!profile) {
-      return res.status(400).json({ error: 'Set up your farm profile before requesting a recommendation' });
-    }
+    if (!profile) return res.status(400).json({ error: 'Set up your farm first' });
 
-    const soil = {};
-    const ranges = getRanges();
-    for (const f of SOIL_FEATURES) {
-      const v = Number(req.body?.[f]);
-      if (!Number.isFinite(v)) {
-        return res.status(400).json({ error: `${FEATURE_LABELS[f]} is required` });
-      }
-      // The model has no support outside the training envelope; refuse rather than
-      // extrapolate and return a confident-looking but meaningless answer.
-      const { min, max } = ranges[f];
-      if (v < min || v > max) {
-        return res.status(400).json({
-          error:
-            `${FEATURE_LABELS[f]} of ${v}${FEATURE_UNITS[f] ? ' ' + FEATURE_UNITS[f] : ''} is outside the ` +
-            `range this model was trained on (${round(min, 1)}–${round(max, 1)}). Please check the value.`,
-        });
-      }
-      soil[f] = v;
-    }
-
-    let weather;
+    const season = SEASONS.includes(req.body?.season) ? req.body.season : 'all';
+    let ctx;
     try {
-      weather = await getSeasonalConditions(profile.latitude, profile.longitude);
-    } catch {
-      return res.status(503).json({
-        error: 'Could not retrieve climate data for your location right now. Please try again shortly.',
-      });
+      ctx = await buildContext(profile, req.body);
+    } catch (err) {
+      if (err.status === 400) return res.status(400).json({ error: err.message });
+      return res.status(503).json({ error: 'Could not get climate data for your location right now. Please try again in a minute.' });
     }
+
+    const ranked = rankCrops(ctx, { season });
+    const prices = await getPrices(ranked.slice(0, 8).map((r) => r.crop), ctx.state);
+    const recommendations = ranked.slice(0, 3).map((r) => enrich(r, ctx, prices));
+    const others = ranked.slice(3, 8).map((r) => ({
+      crop: r.crop, label: r.label, match: r.match, rating: r.rating, season: r.season,
+      concern: r.concerns[0] ?? null,
+      profit: estimateProfit(metaFor(r.crop), prices[r.crop], r.match, ctx.farmSize),
+    }));
 
     const warnings = [];
-    for (const f of ['temperature', 'humidity', 'rainfall']) {
-      const { min, max } = ranges[f];
-      if (weather[f] < min || weather[f] > max) {
-        warnings.push(
-          `The ${f} derived for your location (${weather[f]} ${FEATURE_UNITS[f]}) falls outside the range ` +
-          `covered by the training data (${round(min, 1)}–${round(max, 1)}). None of the 22 crops in this ` +
-          `system may be well suited to rainfed cultivation here.`
-        );
-      }
+    if (recommendations[0].match < 35) {
+      warnings.push('No crop in our list suits this farm well. Talk to your local Krishi Vigyan Kendra before sowing.');
+    }
+    if (!ctx.soilKnown.N && !ctx.soilKnown.P && !ctx.soilKnown.K) {
+      warnings.push('No soil test entered — results are based on climate, soil type and typical pH. A Soil Health Card test makes them more precise.');
     }
 
-    const model = getModel();
-    const x = FEATURES.map((f) =>
-      SOIL_FEATURES.includes(f) ? soil[f] : weather[f]
-    );
-
-    const top = model.predictTopK(x, 3);
-    const recommendations = top.map(({ crop, probability }) => {
-      const explanation = model.explain(x, crop);
-      const fit = model.assess(x, crop);
-      return {
-        crop,
-        probability: round(probability, 4),
-        reliability: fit.level,
-        reliabilityMessage: fit.message,
-        maxAbsZ: fit.maxAbsZ,
-        explanation,
-        meta: { key: crop, ...metaFor(crop) },
-      };
-    });
-
-    if (recommendations[0].reliability === 'low') {
-      warnings.push(
-        'The leading recommendation is a weak match for these conditions — see the reliability note on the card.'
-      );
-    }
-
-    const soilAdvice = buildSoilAdvice(
-      soil,
-      recommendations[0].explanation,
-      recommendations[0].meta.label
-    );
-
+    const { climate, ...rest } = ctx;
     const record = await Prediction.create({
       user: req.user._id,
-      soil,
-      location: {
-        latitude: profile.latitude,
-        longitude: profile.longitude,
-        label: profile.locationLabel,
-      },
+      soil: ctx.soil,
+      levels: ctx.levels,
+      season,
+      location: { latitude: profile.latitude, longitude: profile.longitude, label: profile.locationLabel },
       weather: {
-        temperature: weather.temperature,
-        humidity: weather.humidity,
-        rainfall: weather.rainfall,
-        source: weather.meta.source,
-        window: weather.meta.window,
-        annualRainfall: weather.meta.annualRainfall,
+        temperature: climate.meanTemp, humidity: climate.meanHumidity, rainfall: climate.annualRain,
+        source: climate.source, window: climate.window,
       },
+      context: { ...rest, months: climate.months, elevation: ctx.elevation },
       recommendations,
+      others,
       warnings,
     });
 
+    res.json(shape(record));
+  } catch (err) {
+    next(err);
+  }
+});
+
+function contextOf(record) {
+  const c = record.context;
+  return { ...c, climate: { months: c.months } };
+}
+
+function shape(r) {
+  return {
+    id: r._id,
+    createdAt: r.createdAt,
+    season: r.season,
+    soil: r.soil,
+    levels: r.levels,
+    soilKnown: r.context?.soilKnown,
+    irrigation: r.context?.irrigation,
+    location: r.location,
+    climate: { ...r.weather, months: r.context?.months, elevation: r.context?.elevation },
+    recommendations: r.recommendations,
+    others: r.others,
+    warnings: r.warnings,
+    constraints: r.constraints,
+  };
+}
+
+/** History with simple analytics (Phase 5). Declared before /:id. */
+router.get('/history', requireAuth, async (req, res, next) => {
+  try {
+    const records = await Prediction.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).lean();
+    const counts = {};
+    for (const r of records) {
+      const top = r.recommendations?.[0];
+      if (top) counts[top.crop] = (counts[top.crop] ?? 0) + 1;
+    }
     res.json({
-      id: record._id,
-      soil,
-      weather,
-      location: { label: profile.locationLabel, latitude: profile.latitude, longitude: profile.longitude },
-      recommendations,
-      soilAdvice,
-      warnings,
+      history: records.map((r) => ({
+        id: r._id,
+        createdAt: r.createdAt,
+        season: r.season ?? 'all',
+        soil: r.soil,
+        location: r.location,
+        top: (r.recommendations ?? []).map((x) => ({
+          crop: x.crop,
+          label: metaFor(x.crop).label,
+          match: x.match ?? Math.round((x.probability ?? 0) * 100),
+          profitPerAcre: x.profit?.profitPerAcre ?? null,
+        })),
+      })),
+      analytics: {
+        total: records.length,
+        topCrops: Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([crop, n]) => ({ crop, label: metaFor(crop).label, n })),
+        soilTrend: records.slice().reverse().map((r) => ({ date: r.createdAt, ...r.soil })),
+      },
     });
   } catch (err) {
     next(err);
   }
 });
 
-/**
- * Customisation step: re-rank against budget, duration and crop preference.
- *
- * Scores all 22 crops, not just the original three — the best agronomic match is often
- * not the best choice once capital and time are accounted for.
- */
+router.get('/:id', requireAuth, async (req, res, next) => {
+  try {
+    const r = await Prediction.findOne({ _id: req.params.id, user: req.user._id });
+    if (!r) return res.status(404).json({ error: 'Not found' });
+    res.json(shape(r));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id', requireAuth, async (req, res, next) => {
+  try {
+    const r = await Prediction.deleteOne({ _id: req.params.id, user: req.user._id });
+    if (!r.deletedCount) return res.status(404).json({ error: 'Not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Re-rank all 22 crops by budget, duration, preference and profit. */
 router.post('/:id/customize', requireAuth, async (req, res, next) => {
   try {
     const record = await Prediction.findOne({ _id: req.params.id, user: req.user._id });
-    if (!record) return res.status(404).json({ error: 'Recommendation not found' });
+    if (!record?.context) return res.status(404).json({ error: 'Recommendation not found' });
 
-    const profile = await Profile.findOne({ user: req.user._id });
-
+    const ctx = contextOf(record);
     const budgetPerAcre = numberOrNull(req.body?.budgetPerAcre);
     const maxDurationDays = numberOrNull(req.body?.maxDurationDays);
     const preferredCrops = Array.isArray(req.body?.preferredCrops) ? req.body.preferredCrops : [];
-    const farmSize = numberOrNull(req.body?.farmSize) ?? profile?.farmSize ?? 1;
+    const farmSize = numberOrNull(req.body?.farmSize) ?? ctx.farmSize ?? 1;
 
-    // Recompute the full posterior from the stored inputs so the customisation is
-    // consistent with the recommendation it refines.
-    const x = FEATURES.map((f) =>
-      SOIL_FEATURES.includes(f) ? record.soil[f] : record.weather[f]
-    );
-    const model = getModel();
-    const probabilities = model.probabilities(x);
-
-    // Absolute agronomic fit per crop, alongside the (very peaked) posterior.
-    const candidates = model.classes.map((crop) => ({
-      crop,
-      probability: probabilities.get(crop),
-      maxAbsZ: model.assess(x, crop).maxAbsZ,
-    }));
-
-    const result = applyConstraints(candidates, {
-      budgetPerAcre,
-      maxDurationDays,
-      preferredCrops,
-      farmSize,
-    });
+    const ranked = rankCrops(ctx);
+    const prices = await getPrices(ranked.map((r) => r.crop), ctx.state);
+    const result = applyConstraints(ranked.map((r) => ({ crop: r.crop, match: r.match })), {
+      budgetPerAcre, maxDurationDays, preferredCrops, farmSize,
+    }, prices);
 
     record.constraints = { budgetPerAcre, maxDurationDays, preferredCrops };
     await record.save();
-
     res.json(result);
   } catch (err) {
     next(err);
   }
 });
 
-/** Explanation for any crop against a stored prediction — powers "why not this one?". */
+/** "Why not this crop?" — full explanation for any crop against a stored result. */
 router.get('/:id/explain/:crop', requireAuth, async (req, res, next) => {
   try {
     const record = await Prediction.findOne({ _id: req.params.id, user: req.user._id });
-    if (!record) return res.status(404).json({ error: 'Recommendation not found' });
-
+    if (!record?.context) return res.status(404).json({ error: 'Recommendation not found' });
     const crop = req.params.crop.toLowerCase();
-    const model = getModel();
-    if (!model.classes.includes(crop)) return res.status(404).json({ error: 'Unknown crop' });
+    if (!REQUIREMENTS[crop]) return res.status(404).json({ error: 'Unknown crop' });
 
-    const x = FEATURES.map((f) => (SOIL_FEATURES.includes(f) ? record.soil[f] : record.weather[f]));
-    const explanation = model.explain(x, crop);
-    const fit = model.assess(x, crop);
-
-    res.json({
-      crop,
-      explanation,
-      reliability: fit.level,
-      reliabilityMessage: fit.message,
-      probability: round(model.probabilities(x).get(crop), 4),
-      meta: { key: crop, ...metaFor(crop) },
-      soilAdvice: buildSoilAdvice(record.soil, explanation, metaFor(crop).label),
-    });
+    const ctx = contextOf(record);
+    const prices = await getPrices([crop], ctx.state);
+    res.json(enrich(scoreCrop(crop, ctx), ctx, prices));
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/history', requireAuth, async (req, res, next) => {
+/** Reference prices — shown on the market page even without an API key. */
+router.get('/market/prices', requireAuth, async (req, res, next) => {
   try {
-    const records = await Prediction.find({ user: req.user._id })
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .lean();
-
-    res.json({
-      history: records.map((r) => ({
-        id: r._id,
-        createdAt: r.createdAt,
-        soil: r.soil,
-        weather: r.weather,
-        location: r.location,
-        top: (r.recommendations ?? []).map((x) => ({
-          crop: x.crop,
-          // Display name, so history matches the labels used everywhere else.
-          label: metaFor(x.crop).label,
-          probability: x.probability,
-          reliability: x.reliability,
-        })),
-      })),
-    });
+    const profile = await Profile.findOne({ user: req.user._id });
+    const prices = await getPrices(Object.keys(REFERENCE_PRICES), profile?.state ?? '');
+    res.json({ prices: Object.values(prices).map((p) => ({ ...p, label: metaFor(p.crop).label })), live: !!process.env.DATA_GOV_API_KEY });
   } catch (err) {
     next(err);
   }
@@ -258,11 +250,6 @@ router.get('/history', requireAuth, async (req, res, next) => {
 function numberOrNull(v) {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-function round(v, p) {
-  const f = 10 ** p;
-  return Math.round(v * f) / f;
 }
 
 export default router;
