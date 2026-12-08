@@ -26,3 +26,4 @@ export const Print = (p) => <Svg {...p}><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7
 export const Trash = (p) => <Svg {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14" /></Svg>;
 export const Leaf = (p) => <Svg {...p}><path d="M5 19C5 10 10 5 20 4c0 10-5 15-14 15zM5 19l8-8" /></Svg>;
 export const Chart = (p) => <Svg {...p}><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6" /></Svg>;
+export const ArrowUpRight = (p) => <Svg {...p}><path d="M7 17 17 7M8 7h9v9" /></Svg>;

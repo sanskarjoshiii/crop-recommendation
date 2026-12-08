@@ -41,7 +41,7 @@ export default function Predict() {
         <Hills />
         <div>
           <h1>{result ? `Your crop plan` : t('nav_recommend')}</h1>
-          <p><Pin size={15} /> {place || 'Your farm'} · {profile.irrigation === 'rainfed' ? 'Rainfed' : `Irrigated (${profile.irrigation})`} · {profile.soilType === 'other' ? 'Soil type not set' : `${profile.soilType} soil`} · <Link to="/farm" style={{ color: 'var(--sun)' }}>change</Link></p>
+          <p><Pin size={15} /> {place || 'Your farm'} · {profile.irrigation === 'rainfed' ? 'Rainfed' : `Irrigated (${profile.irrigation})`} · {profile.soilType === 'other' ? 'Soil type not set' : `${profile.soilType} soil`} · <Link to="/farm" style={{ color: 'var(--green)' }}>change</Link></p>
         </div>
       </div>
 

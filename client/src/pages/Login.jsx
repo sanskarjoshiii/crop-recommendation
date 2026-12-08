@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../App.jsx';
-import { Hills, MaizeCob, Logo } from '../components/Art.jsx';
+import { Logo } from '../components/Art.jsx';
 
 export default function Login() {
   const [params] = useSearchParams();
@@ -35,10 +35,12 @@ export default function Login() {
   return (
     <div className="auth">
       <div className="art">
-        <Hills />
-        <Link to="/" className="brand" style={{ position: 'absolute', top: 28, left: 40, zIndex: 2 }}><Logo /> Kisan<b>AI</b></Link>
-        <MaizeCob className="cob" />
-        <h2>Right crop.<br />Right season.<br />Right price.</h2>
+        <img src="/img/indian-farmers.jpg" alt="Farmers preparing a paddy field" />
+        <Link to="/" className="brand"><Logo /> KisanAI</Link>
+        <div className="art-text">
+          <h2>Right crop. Right season. Right price.</h2>
+          <p>Crop advice built on your farm’s own weather, soil and water.</p>
+        </div>
       </div>
       <div className="form">
         <form onSubmit={submit}>
@@ -53,7 +55,7 @@ export default function Login() {
           <div className="field"><label>Email</label><input className="input" type="email" value={form.email} onChange={set('email')} required /></div>
           <div className="field"><label>Password</label><input className="input" type="password" value={form.password} onChange={set('password')} minLength={6} required /></div>
           {error && <div className="err">{error}</div>}
-          <button className="btn sun big" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+          <button className="btn sun big full" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
           <p className="small muted">
             {mode === 'login' ? 'New here? ' : 'Already have an account? '}
             <button type="button" className="switch" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>

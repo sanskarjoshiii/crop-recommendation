@@ -72,7 +72,7 @@ export default function History() {
 
 function Trend({ points }) {
   if (!points?.length) return null;
-  const W = 400, H = 120, keys = [['N', '#4f6527'], ['P', '#e6b520'], ['K', '#a4472b']];
+  const W = 400, H = 120, keys = [['N', '#16a34a'], ['P', '#eab308'], ['K', '#0f2a1a']];
   const max = Math.max(1, ...points.flatMap((p) => [p.N, p.P, p.K].filter(Number.isFinite)));
   const x = (i) => (points.length === 1 ? W / 2 : (i / (points.length - 1)) * (W - 20) + 10);
   const y = (v) => H - 10 - (v / max) * (H - 20);

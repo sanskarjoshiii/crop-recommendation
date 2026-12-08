@@ -1,15 +1,13 @@
 /**
- * Hand-built SVG artwork — no stock photos, so nothing to license and nothing to load.
+ * Hand-built SVG artwork (logo, match ring and legacy illustrations). Photos live in public/img.
  */
 
 export function Logo({ size = 30 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="16" r="15" fill="#f4cf3e" />
-      <path d="M2 19c5-3 9-3.5 14-3.5S25 16 30 19v1a14 14 0 0 1-28 0z" fill="#4f6527" />
-      <path d="M2.6 22.5c5-2 9-2.4 13.4-2.4s8.4.4 13.4 2.4A14 14 0 0 1 16 30 14 14 0 0 1 2.6 22.5z" fill="#6b4a26" />
-      <path d="M16 16V8.5" stroke="#2b3a16" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M16 11c-2.6 0-4.4-1.6-4.6-4 2.6 0 4.4 1.6 4.6 4zM16 10c2.4 0 4-1.5 4.2-3.8-2.4 0-4 1.5-4.2 3.8z" fill="#2b3a16" />
+      <rect width="32" height="32" rx="9" fill="#16a34a" />
+      <path d="M16 25V14" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <path d="M16 16c-4.2 0-7-2.6-7.2-6.6 4.2 0 7 2.6 7.2 6.6zM16 19c3.8 0 6.4-2.4 6.6-6 -3.8 0-6.4 2.4-6.6 6z" fill="#fff" />
     </svg>
   );
 }
@@ -139,7 +137,7 @@ export function FieldScene({ className = '' }) {
 }
 
 /** Match ring, 0–100. */
-export function Ring({ value, size = 92, stroke = 8, tone = '#f4cf3e', track = 'rgba(255,255,255,.15)' }) {
+export function Ring({ value, size = 92, stroke = 8, tone = '#4ade80', track = 'rgba(255,255,255,.15)' }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   return (

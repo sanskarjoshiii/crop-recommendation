@@ -1,121 +1,220 @@
 import { Link } from 'react-router-dom';
-import { Hills, MaizeCob, FieldScene, Logo } from '../components/Art.jsx';
-import { Search, Drop, Rupee, Leaf, Arrow } from '../components/Icons.jsx';
+import { Logo } from '../components/Art.jsx';
+import { Arrow, ArrowUpRight, Check, Drop, Leaf, Rupee, Search } from '../components/Icons.jsx';
 import { LangSwitch, useLang } from '../lib/i18n.jsx';
+
+const SOURCES = ['Open-Meteo ERA5', 'ICAR', 'Agmarknet', 'Govt. MSP', 'Soil Health Card', 'data.gov.in'];
+
+const STEPS = [
+  { img: '/img/indian-farmers.jpg', n: '01', title: 'Find your farm', text: 'Tap “use my location” or type your village. We pull three years of rain, heat and humidity for your exact field.' },
+  { img: '/img/soil.jpg', n: '02', title: 'Tell us your soil & water', text: 'Pick your soil colour and how you irrigate. Have a Soil Health Card? Just tap Low, Medium or High.' },
+  { img: '/img/sprouts.jpg', n: '03', title: 'Get your crop plan', text: 'Top 3 crops with the reason in plain words, profit per acre, sowing time and fertiliser in bags.' },
+];
+
+const STATS = [['22', 'Crops covered'], ['14/14', 'Districts matched'], ['3 yrs', 'Of local weather'], ['3', 'Languages']];
+
+const SEASONS = [
+  ['Kharif', 'Jun – Oct', 'Rice, maize, cotton, tur, moong, urad, jute'],
+  ['Rabi', 'Nov – Mar', 'Chickpea, lentil, rajma'],
+  ['Zaid', 'Feb – May', 'Watermelon, muskmelon'],
+  ['Orchard', 'All year', 'Mango, banana, grapes, pomegranate, coconut, coffee'],
+];
 
 export default function Landing() {
   const { t } = useLang();
   return (
-    <>
-      <section className="hero">
-        <Hills />
-        <header className="topbar">
-          <Link to="/" className="brand"><Logo /> Kisan<b>AI</b></Link>
-          <nav className="links">
-            <a href="#how">How it works</a>
-            <a href="#get">What you get</a>
-            <a href="#seasons">Seasons</a>
-            <Link to="/login">{t('signin')}</Link>
-          </nav>
-          <div className="bar-end">
-            <LangSwitch />
-            <Link to="/login?new=1" className="bar-square" title={t('start')}><Arrow size={22} /></Link>
-          </div>
-        </header>
+    <div className="lp">
+      <header className="lp-nav">
+        <Link to="/" className="brand"><Logo /> KisanAI</Link>
+        <nav className="lp-links">
+          <a href="#how">How it works</a>
+          <a href="#features">Features</a>
+          <a href="#seasons">Seasons</a>
+        </nav>
+        <div className="lp-nav-end">
+          <LangSwitch />
+          <Link to="/login" className="btn dark sm">{t('signin')}</Link>
+        </div>
+      </header>
 
-        <div className="hero-grid">
+      {/* Hero */}
+      <section className="lp-hero">
+        <h1>{t('hero_title')}</h1>
+        <p>{t('hero_sub')}</p>
+        <Link to="/login?new=1" className="pill-cta">
+          {t('start')} <span><Arrow size={18} /></span>
+        </Link>
+      </section>
+      <div className="lp-container">
+        <img className="lp-hero-img" src="/img/field-rows.jpg" alt="Green crop rows stretching to the horizon" />
+      </div>
+
+      {/* Mission */}
+      <section className="lp-container lp-mission">
+        <span className="lp-label">Smart farming for every Indian farmer</span>
+        <p>
+          We help farmers choose the right crop for their land using local weather, soil and water —
+          <span> with clear reasons, real mandi prices and a fertiliser plan you can actually buy.</span>
+        </p>
+      </section>
+
+      {/* Sources row */}
+      <section className="lp-container lp-sources">
+        {SOURCES.map((s) => <span key={s}>{s}</span>)}
+      </section>
+
+      {/* How it works */}
+      <section className="lp-container lp-section" id="how">
+        <div className="lp-head">
           <div>
-            <h1>{t('hero_title').split(' ').slice(0, -2).join(' ')} <em>{t('hero_title').split(' ').slice(-2).join(' ')}</em></h1>
-            <p className="hero-sub">{t('hero_sub')}</p>
+            <span className="lp-label">How it works</span>
+            <h2>Three steps to a better harvest</h2>
           </div>
-
-          <div className="frame">
-            <div className="halo" />
-            <MaizeCob className="cob" />
-            <Link to="/login?new=1" className="cta-circle">{t('explore')}</Link>
-          </div>
-
-          <div className="side-card">
-            <FieldScene />
-            <div className="quote">
-              <span>“Know what grows<br />before you sow.”</span>
-              <span className="tag">FREE</span>
-            </div>
-          </div>
+          <Link to="/login?new=1" className="round-btn" aria-label={t('start')}><ArrowUpRight size={22} /></Link>
         </div>
-
-        <div className="stats">
-          <div className="lead">Season-smart<br />crop advice</div>
-          <div className="stat card">
-            <b>14/14</b>
-            <span>Indian districts where our top 3 matches what farmers really grow</span>
-          </div>
-          <div className="stat">
-            <b>22</b>
-            <span>crops — cereals, pulses, fruit, cotton, jute, coffee</span>
-          </div>
-          <p className="note">Built on 3 years of satellite weather for your exact field, ICAR crop requirements and live mandi prices.</p>
+        <div className="lp-steps">
+          {STEPS.map((s) => (
+            <article key={s.n} className="lp-step">
+              <div className="lp-step-img"><img src={s.img} alt="" /><span>{s.n}</span></div>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+            </article>
+          ))}
         </div>
       </section>
 
-      <section className="band" id="how">
-        <div className="band-inner">
-          <div className="eyebrow">How it works</div>
-          <h2>Three questions. One clear answer.</h2>
-          <div className="steps">
+      {/* Stats on photo */}
+      <section className="lp-container">
+        <div className="lp-stats">
+          <img src="/img/harvest.jpg" alt="Farm workers harvesting a green field" />
+          <div className="lp-stats-inner">
+            <h2>Advice built on real data, not guesswork.</h2>
+            <div className="lp-stat-row">
+              {STATS.map(([v, l]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Bento features */}
+      <section className="lp-container lp-section" id="features">
+        <div className="lp-head center">
+          <div>
+            <span className="lp-label">What you get</span>
+            <h2>Everything you need to plan<br />your next season</h2>
+          </div>
+        </div>
+
+        <div className="bento">
+          <article className="b-card b-wide">
+            <div className="b-text">
+              <span className="b-ic"><Search /></span>
+              <h3>The reason why</h3>
+              <p>Every crop shows which factor helps and which hurts — temperature, rain, soil, pH — scored and explained.</p>
+            </div>
+            <div className="b-mock">
+              <div className="mock-title">Cotton · 86% match</div>
+              {[['Temperature', 92], ['Rainfall', 78], ['Soil type', 95], ['pH', 64]].map(([k, v]) => (
+                <div className="mock-bar" key={k}><span>{k}</span><i><em style={{ width: `${v}%` }} /></i><b>{v}%</b></div>
+              ))}
+            </div>
+          </article>
+
+          <article className="b-card b-photo">
+            <img src="/img/mandi.jpg" alt="" />
             <div>
-              <b>01</b>
-              <h3>Find your farm</h3>
-              <p>Tap “use my location” or type your village. We fetch the rain, heat and humidity your fields actually get, month by month.</p>
+              <h3>Live mandi prices</h3>
+              <p>Agmarknet rates for your state, with MSP as backup.</p>
             </div>
-            <div>
-              <b>02</b>
-              <h3>Tell us your soil & water</h3>
-              <p>Choose your soil colour and how you irrigate. Have a Soil Health Card? Tap Low, Medium or High — no lab numbers needed.</p>
-            </div>
-            <div>
-              <b>03</b>
-              <h3>Get your crop plan</h3>
-              <p>Top 3 crops with the reason in plain words, expected profit per acre, when to sow and exactly how many bags of fertiliser to buy.</p>
-            </div>
-          </div>
+          </article>
+
+          <article className="b-card">
+            <span className="b-ic"><Rupee /></span>
+            <h3>Profit before sowing</h3>
+            <p>Expected yield × today’s price, minus cost. Compare crops by what they put in your pocket.</p>
+            <div className="b-figure"><b>₹38,400</b><span>per acre · example</span></div>
+          </article>
+
+          <article className="b-card">
+            <span className="b-ic"><Leaf /></span>
+            <h3>Fertiliser in bags</h3>
+            <p>DAP, Urea and Potash per acre, adjusted to your soil card — plus lime or gypsum if pH needs it.</p>
+            <ul className="b-list">
+              <li><span>DAP</span><b>1 bag</b></li>
+              <li><span>Urea</span><b>2 bags</b></li>
+              <li><span>Potash</span><b>½ bag</b></li>
+            </ul>
+          </article>
+
+          <article className="b-card b-dark">
+            <span className="b-ic"><Drop /></span>
+            <h3>Fits your water</h3>
+            <p>Rainfed or borewell, the advice changes. Water-hungry crops are flagged before they cost you a season.</p>
+            <ul className="b-checks">
+              <li><Check size={16} /> Rainfed</li>
+              <li><Check size={16} /> Canal</li>
+              <li><Check size={16} /> Borewell / drip</li>
+            </ul>
+          </article>
         </div>
       </section>
 
-      <section className="band cream" id="get">
-        <div className="band-inner">
-          <div className="eyebrow">What you get</div>
-          <h2>Advice you can check, not a black box.</h2>
-          <div className="tiles">
-            <div className="tile"><span className="ic"><Search /></span><h3>The reason why</h3><p>Every crop shows which factor helps and which hurts — temperature, rain, soil, pH — scored and explained.</p></div>
-            <div className="tile"><span className="ic"><Rupee /></span><h3>Profit before sowing</h3><p>Expected yield × today’s mandi or MSP price, minus cost. Compare crops by what they put in your pocket.</p></div>
-            <div className="tile"><span className="ic"><Leaf /></span><h3>Fertiliser in bags</h3><p>DAP, Urea and Potash per acre, adjusted to your soil card — plus lime or gypsum if pH needs fixing.</p></div>
-            <div className="tile"><span className="ic"><Drop /></span><h3>Fits your water</h3><p>Rainfed or borewell, the advice changes. Water-hungry crops are flagged before they cost you a season.</p></div>
+      {/* Seasons */}
+      <section className="lp-container lp-section" id="seasons">
+        <div className="lp-head">
+          <div>
+            <span className="lp-label">Every season</span>
+            <h2>Plan Kharif, Rabi, Zaid — or an orchard</h2>
           </div>
+        </div>
+        <div className="lp-seasons">
+          {SEASONS.map(([name, months, crops]) => (
+            <div key={name} className="lp-season">
+              <small>{months}</small>
+              <h3>{name}</h3>
+              <p>{crops}</p>
+            </div>
+          ))}
         </div>
       </section>
 
-      <section className="band" id="seasons">
-        <div className="band-inner">
-          <div className="eyebrow">Every season</div>
-          <h2>Plan Kharif, Rabi, Zaid — or an orchard.</h2>
-          <div className="seasons">
-            <div className="season"><small>Jun – Oct</small><h3>Kharif</h3><p>Rice, maize, cotton, tur, moong, urad, jute</p></div>
-            <div className="season"><small>Nov – Mar</small><h3>Rabi</h3><p>Chickpea, lentil, rajma</p></div>
-            <div className="season"><small>Feb – May</small><h3>Zaid</h3><p>Watermelon, muskmelon</p></div>
-            <div className="season"><small>All year</small><h3>Orchard</h3><p>Mango, banana, grapes, pomegranate, coconut, coffee…</p></div>
+      {/* CTA + footer */}
+      <section className="lp-dark">
+        <div className="lp-cta">
+          <h2>Your next harvest starts<br />with the right seed.</h2>
+          <p>Free for every farmer. Takes one minute to set up your farm.</p>
+          <Link to="/login?new=1" className="pill-cta light">
+            {t('start')} <span><Arrow size={18} /></span>
+          </Link>
+        </div>
+
+        <footer className="lp-footer">
+          <div className="lp-foot-brand">
+            <Link to="/" className="brand"><Logo /> KisanAI</Link>
+            <p>Explainable crop recommendation for Indian farms.</p>
           </div>
+          <div>
+            <h4>Product</h4>
+            <a href="#how">How it works</a>
+            <a href="#features">Features</a>
+            <a href="#seasons">Seasons</a>
+          </div>
+          <div>
+            <h4>Account</h4>
+            <Link to="/login">{t('signin')}</Link>
+            <Link to="/login?new=1">Create account</Link>
+          </div>
+          <div>
+            <h4>Data</h4>
+            <span>Weather: Open-Meteo ERA5</span>
+            <span>Prices: Agmarknet / MSP</span>
+          </div>
+        </footer>
+        <div className="lp-copy">
+          <span>© {new Date().getFullYear()} KisanAI · Group 16, FF No. 180</span>
+          <span>Photos: Unsplash</span>
         </div>
       </section>
-
-      <section className="closing">
-        <h2>Your next harvest starts with the right seed.</h2>
-        <Link to="/login?new=1" className="btn dark big">{t('start')} <Arrow /></Link>
-      </section>
-      <footer className="footer">
-        <span>KisanAI · Explainable crop recommendation · Group 16, FF No. 180</span>
-        <span>Weather: Open-Meteo ERA5 · Prices: Agmarknet / MSP</span>
-      </footer>
-    </>
+    </div>
   );
 }

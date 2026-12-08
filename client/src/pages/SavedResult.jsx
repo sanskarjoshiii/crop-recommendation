@@ -15,7 +15,7 @@ export default function SavedResult() {
     <>
       <div className="page-head"><Hills /><div>
         <h1>Saved crop plan</h1>
-        <p>{data ? new Date(data.createdAt).toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short' }) : ''} · <Link to="/history" style={{ color: 'var(--sun)' }}>back to history</Link></p>
+        <p>{data ? new Date(data.createdAt).toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short' }) : ''} · <Link to="/history" style={{ color: 'var(--green)' }}>back to history</Link></p>
       </div></div>
       <div className="wrap lift">
         {error && <div className="panel"><div className="err">{error}</div></div>}

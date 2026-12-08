@@ -32,7 +32,7 @@ export default function App() {
   const signIn = (token, u, p = null) => { setToken(token); setUser(u); setProfile(p); };
   const signOut = () => { setToken(null); setUser(null); setProfile(null); };
 
-  if (loading) return <div className="loader" style={{ minHeight: '100vh', background: 'var(--olive-900)' }}><i /></div>;
+  if (loading) return <div className="loader" style={{ minHeight: '100vh', background: 'var(--bg)' }}><i /></div>;
 
   const guard = (el) => (user ? el : <Navigate to="/login" replace />);
   const needsFarm = (el) => guard(profile ? el : <Navigate to="/farm" replace />);
@@ -64,7 +64,7 @@ function Shell({ children }) {
   return (
     <>
       <header className="topbar solid">
-        <Link to="/recommend" className="brand"><Logo /> Kisan<b>AI</b></Link>
+        <Link to="/recommend" className="brand"><Logo /> <span>Kisan<b>AI</b></span></Link>
         <nav className="links">
           {items.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}
         </nav>
