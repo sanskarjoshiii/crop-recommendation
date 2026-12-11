@@ -197,14 +197,15 @@ Or run this copy elsewhere: `$env:PORT=5001; npm run dev` (PowerShell).
 
 ### Verification
 
-Four scripts, each checking something that can actually break:
+Scripts, each checking something that can actually break:
 
 ```bash
 cd server
 npm run eval            # cross-validated accuracy + attribution-exactness proof
 npm run check:weather   # confirms derived climate lands inside the training distribution
-npm run check:predict   # agronomic sanity: identical soil, five climates, sensible crops
-npm run smoke           # full user journey against a running server (26 checks)
+npm run check:predict   # agronomic sanity, plus rain outlook and forecast checks
+npm run smoke           # full user journey against a running server
+npm run check:admin     # admin console, district plans, harvest reports, alerts, account deletion
 npm run samples         # regenerates the verified sample data below
 ```
 
@@ -237,6 +238,48 @@ section 4 before it could reach a single prediction.
 
 ---
 
+### Season rain outlook
+
+Each plan is scored against the coming season's rain, not a normal year, when there is a clear
+signal:
+
+1. **Official outlook** (IMD), entered by an admin, for the farm's state or all of India.
+2. Otherwise the **ECMWF seasonal forecast** (51 runs, via Open-Meteo, no key), used only when it
+   is at least 10% away from normal and at least 65% of runs agree.
+3. Otherwise a normal year, and the card says why (dry season, beyond the forecast horizon, no
+   clear signal).
+
+Every crop is tagged **Safe choice / Only if rain comes / Risky / Suffers in heavy rain** from stress
+tests 20% drier and wetter than its basis, and risky crops get a Plan B. Advisors (role
+`advisor`) can still try rainfall what-ifs; farmers do not see that control.
+
+### Roles and the Admin page
+
+Set `ADMIN_EMAILS` in `server/.env` to your own email, sign in, and open **Admin**. From there:
+publish IMD outlooks, add district contingency advice (ICAR-CRIDA plans) in English / Hindi /
+Marathi, read pooled harvest reports, send an outlook as a rain alert, and make colleagues
+advisors or admins.
+
+### Rain alerts
+
+Farmers opt in on **My farm** (SMS or WhatsApp, explicit consent, one tap to withdraw, which erases
+the number). Run the monthly job after the forecast updates (about the 6th):
+
+```bash
+npm run alerts -- --dry-run   # who would get what
+npm run alerts                # send (each farmer once per season and direction)
+```
+
+With the default `ALERT_PROVIDER=log` nothing leaves the server. See `.env.example` for Twilio.
+
+### Offline
+
+The built app (`npm run build`, test with `npm run preview` on port 4173) installs to the home screen
+and opens saved plans and history without a connection. The cached copy is cleared on sign-in and
+sign-out.
+
+---
+
 ## 6. Project layout
 
 ```
@@ -249,21 +292,25 @@ server/
     ml/model.js                    trains once at server boot
     ml/evaluate.js                 accuracy harness
     services/weather.js            Open-Meteo archive + forecast
+    services/seasonalForecast.js   ECMWF seasonal forecast, 51 runs, cached 12 h
+    services/notify.js             rain alert text (EN/HI/MR) and SMS/WhatsApp provider
+    ml/seasonOutlook.js            season ranking, Safe/Risky tags, Plan B
     services/economics.js          budget & duration feasibility ranking
     services/soilAdvice.js         soil improvement from attributions
     models/                        Mongoose schemas
-    routes/                        auth, profile, predict
-  scripts/                         eval, weather check, sanity check, smoke test
+    routes/                        auth, profile, predict, admin
+  scripts/                         eval, checks, smoke test, sendAlerts (monthly alerts job)
 client/
-  src/pages/                       Login, Profile, Predict, History
-  src/components/                  CropCard, ExplanationChart, Customizer
+  public/                          manifest, icons, service worker (sw.js)
+  src/pages/                       Login, Profile, Predict, History, SavedResult, Market, Admin
+  src/components/                  Result, SeasonOutlook, HarvestReport, AccountSettings
 ```
 
 ---
 
 ## 7. Status
 
-**All phases complete** — `npm run smoke` 32/32, `npm run check:predict` 14/14 real districts.
+**All phases complete** — `npm run smoke` 49/49, `npm run check:admin` 38/38, `npm run check:predict` 14/14 real districts and 17/17 outlook checks.
 
 | Feature | State |
 |---|---|
@@ -277,6 +324,11 @@ client/
 | **Phase 5** — fertiliser in bags (soil-test-adjusted RDF, DAP N-credit), lime/gypsum by soil, organic advice | done |
 | History with analytics, reopen and delete; printable report | done |
 | Landing page, new olive/sun theme, English / Hindi / Marathi | done |
+| Season rain outlook (IMD or ECMWF), Safe / Risky tags, Plan B, advisor what-if | done |
+| Admin: IMD outlooks, district contingency plans, roles, harvest summary | done |
+| Post-harvest reports from farmers | done |
+| Opt-in rain alerts (SMS / WhatsApp) with recorded consent; account deletion | done |
+| Installable, offline-readable web app | done |
 
 ### Why the climate model changed
 
