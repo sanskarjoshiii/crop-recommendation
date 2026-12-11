@@ -14,6 +14,7 @@ const predictionSchema = new mongoose.Schema(
     rainfallOutlook: { type: Number, default: undefined },
     comparison: mongoose.Schema.Types.Mixed, // normal year vs this season: rank + match per crop
     outlook: mongoose.Schema.Types.Mixed,    // season outlook card shown with the plan (forecast source, lean, %)
+    contingency: mongoose.Schema.Types.Mixed, // district contingency plans shown with the plan
     soil: { N: Number, P: Number, K: Number, ph: Number },
     levels: { N: String, P: String, K: String },
     location: { latitude: Number, longitude: Number, label: String },

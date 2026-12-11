@@ -3,6 +3,9 @@ import mongoose from 'mongoose';
 import SeasonOutlook from '../models/SeasonOutlook.js';
 import User from '../models/User.js';
 import Prediction from '../models/Prediction.js';
+import Profile from '../models/Profile.js';
+import ContingencyPlan, { TRIGGERS, PLAN_SEASONS } from '../models/ContingencyPlan.js';
+import { STATES } from '../data/regions.js';
 import { metaFor } from '../data/cropMeta.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { REGIONS } from '../data/regions.js';
@@ -72,7 +75,7 @@ function readOutlook(b = {}) {
   };
 }
 
-router.get('/meta', (req, res) => res.json({ regions: REGIONS, roles: ['farmer', 'advisor', 'admin'] }));
+router.get('/meta', (req, res) => res.json({ regions: REGIONS, states: STATES, roles: ['farmer', 'advisor', 'admin'], triggers: TRIGGERS, seasons: PLAN_SEASONS }));
 
 router.get('/outlooks', async (req, res, next) => {
   try {
@@ -131,6 +134,72 @@ router.patch('/users/:id/role', async (req, res, next) => {
     const user = await User.findByIdAndUpdate(req.params.id, { role }, { new: true });
     if (!user) return res.status(404).json({ error: 'Account not found' });
     res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.effectiveRole() } });
+  } catch (err) { next(err); }
+});
+
+function readPlan(b = {}) {
+  const state = String(b.state ?? '').trim();
+  if (!STATES.includes(state)) return { error: 'Choose a state from the list' };
+  const district = String(b.district ?? '').trim();
+  if (district.length < 2 || district.length > 80) return { error: 'Enter the district' };
+  const season = String(b.season ?? 'all');
+  if (!PLAN_SEASONS.includes(season)) return { error: 'Choose a season' };
+  const trigger = String(b.trigger ?? '');
+  if (!TRIGGERS.includes(trigger)) return { error: 'Choose when this advice applies' };
+  const advice = {};
+  for (const l of ['en', 'hi', 'mr']) {
+    advice[l] = String(b.advice?.[l] ?? '').trim();
+    if (advice[l].length > 1200) return { error: 'Keep each advice text under 1200 characters' };
+  }
+  if (advice.en.length < 10) return { error: 'Write the advice in English (at least a sentence)' };
+  const source = String(b.source ?? '').trim() || 'District Agriculture Contingency Plan (ICAR-CRIDA)';
+  if (source.length > 120) return { error: 'Source is too long' };
+  const sourceUrl = String(b.sourceUrl ?? '').trim();
+  if (sourceUrl && !/^https:\/\/\S+$/i.test(sourceUrl)) return { error: 'Source link must start with https://' };
+  return { value: { state, district, season, trigger, advice, source, sourceUrl, active: b.active === undefined ? true : Boolean(b.active) } };
+}
+
+/** Districts farmers have actually registered in a state, so plans match their spelling. */
+router.get('/districts', async (req, res, next) => {
+  try {
+    const state = String(req.query.state ?? '');
+    if (!STATES.includes(state)) return res.json({ districts: [] });
+    const list = await Profile.distinct('district', { state });
+    res.json({ districts: list.filter(Boolean).sort() });
+  } catch (err) { next(err); }
+});
+
+router.get('/contingency', async (req, res, next) => {
+  try {
+    res.json({ plans: await ContingencyPlan.find().sort({ state: 1, district: 1, updatedAt: -1 }).limit(500).lean() });
+  } catch (err) { next(err); }
+});
+
+router.post('/contingency', async (req, res, next) => {
+  try {
+    const { value, error } = readPlan(req.body);
+    if (error) return bad(res, error);
+    res.status(201).json({ plan: await ContingencyPlan.create({ ...value, createdBy: req.user._id }) });
+  } catch (err) { next(err); }
+});
+
+router.put('/contingency/:id', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Plan not found' });
+    const { value, error } = readPlan(req.body);
+    if (error) return bad(res, error);
+    const plan = await ContingencyPlan.findByIdAndUpdate(req.params.id, value, { new: true, runValidators: true });
+    if (!plan) return res.status(404).json({ error: 'Plan not found' });
+    res.json({ plan });
+  } catch (err) { next(err); }
+});
+
+router.delete('/contingency/:id', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Plan not found' });
+    const plan = await ContingencyPlan.findByIdAndDelete(req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found' });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

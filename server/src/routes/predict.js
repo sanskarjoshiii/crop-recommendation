@@ -8,6 +8,7 @@ import { scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
 import { rankForSeason, compareRankings, describeCrop } from '../ml/seasonOutlook.js';
 import { getSeasonalForecast } from '../services/seasonalForecast.js';
 import SeasonOutlook from '../models/SeasonOutlook.js';
+import ContingencyPlan from '../models/ContingencyPlan.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
@@ -125,6 +126,12 @@ router.post('/', requireAuth, async (req, res, next) => {
       profit: estimateProfit(metaFor(r.crop), prices[r.crop], r.match, ctx.farmSize),
     }));
 
+    // District contingency advice, called for by the season's lean (or the advisor's what-if).
+    const lean = mode === 'whatif'
+      ? (ctx.rainfallOutlook < RAINFALL_OUTLOOK.normal ? 'dry' : 'wet')
+      : outlook.status === 'applied' ? outlook.lean : null;
+    const contingency = await ContingencyPlan.forFarm({ state: profile.state, district: profile.district, season, lean }).catch(() => []);
+
     const warnings = [];
     if (recommendations[0].match < 35) {
       warnings.push('No crop in our list suits this farm well. Talk to your local Krishi Vigyan Kendra before sowing.');
@@ -142,6 +149,7 @@ router.post('/', requireAuth, async (req, res, next) => {
       rainfallOutlook: ctx.rainfallOutlook,
       comparison,
       outlook,
+      contingency,
       location: { latitude: profile.latitude, longitude: profile.longitude, label: profile.locationLabel },
       weather: {
         temperature: climate.meanTemp, humidity: climate.meanHumidity, rainfall: climate.annualRain,
@@ -183,6 +191,7 @@ function shape(r) {
     rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
     comparison: r.comparison ?? null,
     outlook: r.outlook ?? null,
+    contingency: r.contingency ?? [],
     soil: r.soil,
     levels: r.levels,
     soilKnown: r.context?.soilKnown,

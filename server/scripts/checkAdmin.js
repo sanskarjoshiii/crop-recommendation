@@ -13,6 +13,7 @@ import User from '../src/models/User.js';
 import Profile from '../src/models/Profile.js';
 import Prediction from '../src/models/Prediction.js';
 import SeasonOutlook from '../src/models/SeasonOutlook.js';
+import ContingencyPlan from '../src/models/ContingencyPlan.js';
 
 const BASE = process.env.BASE || 'http://localhost:5000/api';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/crop_recommend';
@@ -97,9 +98,36 @@ try {
     method: 'PUT',
     body: { state: 'Maharashtra', district: 'Pune', taluka: 'Baramati', latitude: 18.15, longitude: 74.58, irrigation: 'rainfed', soilType: 'black', farmSize: 2 },
   });
+  // District contingency plans for that farm's district
+  const districts = await call(tokens.admin, '/admin/districts?state=Maharashtra');
+  check('district list comes from registered farms', districts.data?.districts?.includes('Pune'), districts.data?.districts?.join(', '));
+  const cp = { state: 'Maharashtra', district: 'pune', season: 'kharif', trigger: 'dry', advice: { en: 'If the monsoon is late by two weeks, sow pigeon pea and pearl millet instead of soybean.', mr: 'मान्सून दोन आठवडे उशिरा आल्यास सोयाबीनऐवजी तूर व बाजरी पेरा.' } };
+  const cpBad = await Promise.all([
+    call(tokens.admin, '/admin/contingency', { method: 'POST', body: { ...cp, state: 'Bombay' } }),
+    call(tokens.admin, '/admin/contingency', { method: 'POST', body: { ...cp, trigger: 'storm' } }),
+    call(tokens.admin, '/admin/contingency', { method: 'POST', body: { ...cp, advice: { en: '' } } }),
+    call(tokens.farmer, '/admin/contingency', { method: 'POST', body: cp }),
+  ]);
+  check('invalid or unauthorised contingency plans are refused', cpBad.slice(0, 3).every((r) => r.status === 400) && cpBad[3].status === 403);
+  const dryPlan = await call(tokens.admin, '/admin/contingency', { method: 'POST', body: cp });
+  const wetPlan = await call(tokens.admin, '/admin/contingency', { method: 'POST', body: { ...cp, trigger: 'wet', advice: { en: 'In waterlogged fields open drains every 10 m and top-dress urea after the water drains.' } } });
+  const rabiPlan = await call(tokens.admin, '/admin/contingency', { method: 'POST', body: { ...cp, season: 'rabi', advice: { en: 'Rabi-only advice that must not show in kharif.' } } });
+  check('admin can add contingency plans', dryPlan.status === 201 && wetPlan.status === 201 && rabiPlan.status === 201);
+
   const plan = await call(tokens.farmer, '/predict', { method: 'POST', body: { soil: {}, season: 'kharif' } });
   const card = plan.data?.outlook;
   check('farm plan uses the official outlook', card?.sourceType === 'official' && card?.status === 'applied', card ? `${card.status} · ${card.source} · ${card.pct}%` : plan.data?.error);
+
+  const cps = plan.data?.contingency ?? [];
+  check('district plans reach the farm (district matched case-insensitively)', cps.length === 2, cps.map((p) => `${p.trigger}:${p.applies}`).join(', '));
+  check('the plan the dry outlook calls for comes first and applies', cps[0]?.trigger === 'dry' && cps[0]?.applies === true && cps[1]?.applies === false);
+  check('advice carries its translations', cps[0]?.advice?.mr?.startsWith('मान्सून'));
+  const reopened = await call(tokens.farmer, `/predict/${plan.data?.id}`);
+  check('saved plan keeps the advice it was given', reopened.data?.contingency?.length === 2);
+  await call(tokens.admin, `/admin/contingency/${wetPlan.data?.plan?._id}`, { method: 'PUT', body: { ...cp, trigger: 'wet', advice: { en: 'Withdrawn wet advice for this check.' }, active: false } });
+  const plan2 = await call(tokens.farmer, '/predict', { method: 'POST', body: { soil: {}, season: 'kharif' } });
+  check('withdrawn contingency plan is no longer shown', plan2.data?.contingency?.length === 1);
+  check('admin can delete a contingency plan', (await call(tokens.admin, `/admin/contingency/${rabiPlan.data?.plan?._id}`, { method: 'DELETE' })).ok);
 
   // Harvest report on that plan reaches the pooled summary, without the village.
   const top = plan.data?.recommendations?.[0];
@@ -137,6 +165,7 @@ try {
     Prediction.deleteMany({ user: { $in: userIds } }),
     Profile.deleteMany({ user: { $in: userIds } }),
     SeasonOutlook.deleteMany({ createdBy: { $in: userIds } }),
+    ContingencyPlan.deleteMany({ createdBy: { $in: userIds } }),
     User.deleteMany({ _id: { $in: userIds } }),
   ]);
   await mongoose.disconnect();
