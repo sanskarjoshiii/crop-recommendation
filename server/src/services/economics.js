@@ -4,7 +4,7 @@ import { estimateProfit } from './market.js';
 /**
  * Constraint engine for the customisation step.
  *
- * Deliberately scores ALL 22 crops rather than re-filtering the original top 3: the
+ * Deliberately scores ALL 33 crops rather than re-filtering the original top 3: the
  * agronomically third-best crop may be the best available choice once capital and time
  * are accounted for, and surfacing that is the decision support the system exists for.
  *
@@ -42,7 +42,7 @@ export function suitabilityFromZ(maxAbsZ) {
 }
 
 /**
- * @param candidates [{ crop, match }] — all 22 crops from the suitability engine
+ * @param candidates [{ crop, match }] — all 33 crops from the suitability engine
  * @param constraints { budgetPerAcre, maxDurationDays, preferredCrops, farmSize }
  * @param prices      { crop: priceInfo } from market.js
  */

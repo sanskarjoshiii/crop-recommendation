@@ -11,13 +11,14 @@ const STEPS = [
   { img: '/img/sprouts.jpg', n: '03', title: 'Get your crop plan', text: 'Top 3 crops with the reason in plain words, profit per acre, sowing time and fertiliser in bags.' },
 ];
 
-const STATS = [['22', 'Crops covered'], ['14/14', 'Districts matched'], ['3 yrs', 'Of local weather'], ['3', 'Languages']];
+const STATS = [['33', 'Crops covered'], ['16/17', 'Districts matched'], ['3 yrs', 'Of local weather'], ['3', 'Languages']];
 
 const SEASONS = [
-  ['Kharif', 'Jun – Oct', 'Rice, maize, cotton, tur, moong, urad, jute'],
-  ['Rabi', 'Nov – Mar', 'Chickpea, lentil, rajma'],
+  ['Kharif', 'Jun – Oct', 'Rice, soybean, cotton, tur, bajra, groundnut, moong'],
+  ['Rabi', 'Nov – Mar', 'Wheat, chickpea, rabi jowar, onion, lentil'],
   ['Zaid', 'Feb – May', 'Watermelon, muskmelon'],
-  ['Orchard', 'All year', 'Mango, banana, grapes, pomegranate, coconut, coffee'],
+  ['Orchard', 'All year', 'Mango, banana, grapes, pomegranate, cashew, coconut'],
+  ['Annual', '12 months', 'Sugarcane (adsali, pre-seasonal or suru planting)'],
 ];
 
 export default function Landing() {

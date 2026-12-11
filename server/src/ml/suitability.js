@@ -1,4 +1,4 @@
-import { REQUIREMENTS, SEASON_OF, SOWING } from '../data/cropRequirements.js';
+import { REQUIREMENTS, SEASON_OF, SOWING, inSeasonOf } from '../data/cropRequirements.js';
 import { metaFor } from '../data/cropMeta.js';
 import { getModel } from './model.js';
 
@@ -195,9 +195,10 @@ export function scoreCrop(crop, ctx) {
       sS === 1 ? `${cap(soilType)} soil is well suited.` : sS === 0.5 ? `${cap(soilType)} soil is poorly suited.` : `${cap(soilType)} soil is acceptable.`);
   }
 
-  // N / P / K vs the crop's profile in the dataset (Naive Bayes class statistics).
+  // N / P / K vs the crop's profile in the dataset (Naive Bayes class statistics). Crops the
+  // dataset lacks use the profile of their closest dataset crop (req.npkLike).
   // Skipped entirely when the farmer has no soil test: guessing would bias the ranking.
-  const p = getModel().params.get(crop);
+  const p = getModel().params.get(req.npkLike ?? crop);
   ['N', 'P', 'K'].forEach((n, j) => {
     if (!ctx.soilKnown?.[n]) return;
     const mu = p.mean[j];
@@ -241,7 +242,7 @@ export function scoreCrop(crop, ctx) {
 export function rankCrops(ctx, { season = null } = {}) {
   return Object.keys(REQUIREMENTS)
     .map((c) => scoreCrop(c, ctx))
-    .filter((r) => !season || season === 'all' || r.season.toLowerCase() === season.toLowerCase())
+    .filter((r) => !season || season === 'all' || inSeasonOf(r.crop, season.toLowerCase()))
     .sort((a, b) => b.match - a.match);
 }
 

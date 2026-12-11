@@ -37,6 +37,17 @@ export const REFERENCE_PRICES = {
   pomegranate: { price: 8000, basis: 'Indicative mandi price' },
   coconut:     { price: 2500, basis: 'Indicative mandi price (fresh nuts)' },
   coffee:      { price: 15000, basis: 'Indicative price (coffee cherry)' },
+  soybean:     { price: 5328, basis: 'MSP 2025-26 (soybean, yellow)' },
+  jowar:       { price: 3699, basis: 'MSP 2025-26 (jowar, hybrid)' },
+  bajra:       { price: 2775, basis: 'MSP 2025-26' },
+  wheat:       { price: 2585, basis: 'MSP 2026-27' },
+  ragi:        { price: 4886, basis: 'MSP 2025-26' },
+  groundnut:   { price: 7263, basis: 'MSP 2025-26 (in shell)' },
+  sunflower:   { price: 7721, basis: 'MSP 2025-26 (seed)' },
+  onion:       { price: 1800, basis: 'Indicative mandi price' },
+  turmeric:    { price: 12000, basis: 'Indicative mandi price (dried)' },
+  sugarcane:   { price: 355, basis: 'FRP 2025-26 (paid by the sugar mill)' },
+  cashew:      { price: 12000, basis: 'Indicative price (raw nuts)' },
 };
 
 /** Agmarknet commodity names. */
@@ -48,6 +59,9 @@ const AGMARK = {
   muskmelon: 'Karbuja(Musk Melon)', banana: 'Banana', papaya: 'Papaya', mango: 'Mango',
   grapes: 'Grapes', apple: 'Apple', orange: 'Orange', pomegranate: 'Pomegranate',
   coconut: 'Coconut', coffee: 'Coffee',
+  soybean: 'Soyabean', jowar: 'Jowar(Sorghum)', bajra: 'Bajra(Pearl Millet/Cumbu)', wheat: 'Wheat',
+  ragi: 'Ragi (Finger Millet)', groundnut: 'Groundnut', sunflower: 'Sunflower',
+  onion: 'Onion', turmeric: 'Turmeric', sugarcane: 'Sugarcane', cashew: 'Cashewnuts',
 };
 
 async function queryAgmark(key, commodity, state) {

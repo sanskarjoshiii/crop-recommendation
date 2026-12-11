@@ -1,5 +1,5 @@
 /**
- * Real-world agronomic requirements for the 22 crops, compiled from ICAR crop
+ * Real-world agronomic requirements for the 33 crops, compiled from ICAR crop
  * production guides and FAO ECOCROP ranges for Indian conditions.
  *
  * WHY THIS EXISTS: the Kaggle dataset's temperature / humidity / rainfall columns are
@@ -22,6 +22,10 @@
  *   ph        [optMin, optMax]
  *   soils     { good: [...], poor: [...] } profile soil types
  *   rdf       recommended fertiliser dose, kg N - P2O5 - K2O per hectare (per season / year)
+ *   season    overrides the season worked out from the months (sugarcane: 'Annual')
+ *   npkLike   crops added for Maharashtra are not in the Kaggle dataset, so their soil-test
+ *             N-P-K profile is borrowed from the closest dataset crop (e.g. wheat → maize).
+ *             Only the soil-test factor uses it; fertiliser doses use the crop's own rdf.
  */
 
 const KHARIF = [6, 7, 8, 9, 10];
@@ -52,10 +56,25 @@ export const REQUIREMENTS = {
   orange:      { months: YEAR, dryMonths: 5, temp: [14, 19, 28, 32], water: [900, 1500, 2500],  cold: { min: [2, 8] },   ph: [5.5, 7.5], soils: { good: ['black', 'loamy', 'alluvial'], poor: ['clay'] }, rdf: [200, 100, 200] },
   papaya:      { months: YEAR, dryMonths: 3, temp: [18, 22, 30, 34], water: [1200, 2000, 3000], cold: { min: [8, 14] },  ph: [6.0, 7.5], soils: { good: ['loamy', 'alluvial', 'red'], poor: ['clay'] }, rdf: [400, 400, 400] },
   coconut:     { months: YEAR, dryMonths: 4, temp: [20, 25, 30, 33], water: [1500, 2500, 4500], humidity: [65, null], cold: { min: [14, 19] }, elevation: [null, 0, 600, 1000], ph: [5.2, 8.0], soils: { good: ['laterite', 'sandy', 'alluvial', 'loamy', 'red'], poor: ['clay'] }, rdf: [90, 55, 210] },
+  // Crops major in Maharashtra that the Kaggle dataset lacks. Requirements from ICAR / MPKV
+  // and VNMKV package-of-practice ranges; rdf from the Maharashtra recommendations.
+  soybean:     { months: [6, 7, 8, 9],         temp: [15, 20, 30, 36], water: [450, 900, 1500],  ph: [6.0, 8.0], soils: { good: ['black', 'loamy', 'alluvial', 'clay'], poor: ['sandy', 'laterite'] }, rdf: [30, 60, 30], npkLike: 'blackgram' },
+  jowar:       { months: [10, 11, 12, 1, 2],   temp: [12, 18, 30, 36], water: [150, 350, 700],   humidity: [null, 80], ph: [6.0, 8.5], soils: { good: ['black', 'clay', 'loamy'], poor: ['sandy', 'laterite'] }, rdf: [80, 40, 40], npkLike: 'maize' },
+  bajra:       { months: [6, 7, 8, 9],         temp: [20, 25, 33, 40], water: [250, 450, 900],   ph: [6.5, 8.5], soils: { good: ['sandy', 'loamy', 'red', 'black'], poor: ['clay'] }, rdf: [50, 25, 25], npkLike: 'maize' },
+  wheat:       { months: [11, 12, 1, 2, 3],    temp: [7, 12, 22, 30],  water: [250, 450, 900],   humidity: [null, 80], ph: [6.0, 8.0], soils: { good: ['loamy', 'alluvial', 'black', 'clay'], poor: ['sandy'] }, rdf: [120, 60, 40], npkLike: 'maize' },
+  ragi:        { months: [6, 7, 8, 9, 10],     temp: [16, 22, 30, 36], water: [500, 1000, 2500], ph: [5.0, 7.5], soils: { good: ['laterite', 'red', 'loamy', 'sandy'], poor: ['clay'] }, rdf: [60, 30, 30], npkLike: 'maize' },
+  groundnut:   { months: [6, 7, 8, 9],         temp: [18, 22, 32, 38], water: [400, 700, 1300],  ph: [6.0, 7.8], soils: { good: ['sandy', 'loamy', 'red'], poor: ['clay'] }, rdf: [25, 50, 0], npkLike: 'mungbean' },
+  sunflower:   { months: [7, 8, 9, 10],        temp: [16, 20, 30, 36], water: [300, 600, 1100],  ph: [6.0, 8.0], soils: { good: ['black', 'loamy', 'alluvial', 'red'], poor: ['laterite'] }, rdf: [60, 30, 30], npkLike: 'maize' },
+  onion:       { months: [11, 12, 1, 2, 3],    temp: [10, 15, 25, 32], water: [300, 500, 900],   humidity: [null, 70], ph: [6.0, 7.8], soils: { good: ['loamy', 'alluvial', 'red', 'black'], poor: ['clay'] }, rdf: [100, 50, 50], npkLike: 'watermelon' },
+  turmeric:    { months: [6, 7, 8, 9, 10, 11, 12, 1], temp: [18, 22, 30, 35], water: [1000, 1500, 2500], ph: [5.5, 7.5], soils: { good: ['loamy', 'red', 'black', 'alluvial'], poor: ['clay', 'sandy'] }, rdf: [200, 100, 100], npkLike: 'banana' },
+  sugarcane:   { months: YEAR, season: 'Annual', dryMonths: 2, temp: [15, 20, 30, 36], water: [1800, 2800, 5000], cold: { min: [5, 12] }, ph: [6.5, 8.0], soils: { good: ['black', 'alluvial', 'loamy', 'clay'], poor: ['sandy', 'laterite'] }, rdf: [250, 115, 115], npkLike: 'banana' },
+  cashew:      { months: YEAR, dryMonths: 7, temp: [18, 24, 32, 36], water: [1000, 2000, 4000], cold: { min: [7, 15] }, elevation: [null, 0, 600, 1000], ph: [4.5, 6.5], soils: { good: ['laterite', 'red', 'sandy', 'loamy'], poor: ['clay', 'black'] }, rdf: [100, 40, 40], npkLike: 'mango' },
+
   coffee:      { months: YEAR, dryMonths: 5, temp: [14, 18, 26, 30], water: [1500, 2500, 4000], humidity: [60, null], cold: { min: [6, 12] }, elevation: [200, 700, 1800, 2300], ph: [5.0, 6.5], soils: { good: ['laterite', 'red', 'loamy'], poor: ['black', 'sandy'] }, rdf: [120, 90, 120] },
 };
 
 export const SEASON_OF = (crop) => {
+  if (REQUIREMENTS[crop].season) return REQUIREMENTS[crop].season;
   const m = REQUIREMENTS[crop].months;
   if (m.length === 12) return 'Orchard';
   if (m[0] >= 10 || m[0] === 1) return 'Rabi'; // sown after the monsoon
@@ -65,7 +84,10 @@ export const SEASON_OF = (crop) => {
 
 /** Whether a crop belongs to a season the farmer picked (kharif, rabi, zaid, orchard). */
 export function inSeasonOf(crop, season) {
-  return SEASON_OF(crop).toLowerCase() === season;
+  const own = SEASON_OF(crop);
+  // Sugarcane is planted in July–Aug (adsali), Oct–Nov (pre-seasonal) or Jan–Feb (suru).
+  if (own === 'Annual') return ['kharif', 'rabi', 'zaid'].includes(season);
+  return own.toLowerCase() === season;
 }
 
 export const SOWING = {
@@ -73,6 +95,7 @@ export const SOWING = {
   Rabi: 'Sow in October–November after the monsoon',
   Zaid: 'Sow in February–March (needs irrigation)',
   Orchard: 'Plant saplings at the start of the monsoon (June–July)',
+  Annual: 'Plant in July–August (adsali), October–November (pre-seasonal) or January–February (suru); needs assured irrigation',
 };
 
 /**

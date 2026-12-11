@@ -1,5 +1,5 @@
 /**
- * Real-world accuracy check: 14 Indian locations, each with the crops that are actually
+ * Real-world accuracy check: 17 Indian locations, each with the crops that are actually
  * grown there (district agriculture plans / ICAR zone guides). Uses no soil test
  * (medium N-P-K, typical pH of the soil type) so the result is driven by location alone.
  *
@@ -24,9 +24,12 @@ const CASES = [
   ['Chikmagalur, Karnataka', 13.32, 75.77, 'laterite', false, ['coffee']],
   ['Ratnagiri, Maharashtra', 16.99, 73.30, 'laterite', false, ['mango', 'coconut', 'rice']],
   ['Jalgaon, Maharashtra',   21.00, 75.56, 'black',    true,  ['banana', 'cotton']],
-  ['Nashik, Maharashtra',    20.00, 73.79, 'black',    true,  ['grapes', 'pomegranate', 'maize', 'chickpea', 'cotton']],
-  ['Indore, Madhya Pradesh', 22.72, 75.86, 'black',    false, ['chickpea', 'blackgram', 'maize', 'pigeonpeas']],
+  ['Nashik, Maharashtra',    20.00, 73.79, 'black',    true,  ['grapes', 'pomegranate', 'onion', 'sugarcane', 'maize', 'chickpea', 'cotton']],
+  ['Indore, Madhya Pradesh', 22.72, 75.86, 'black',    false, ['soybean', 'wheat', 'chickpea', 'blackgram', 'maize', 'pigeonpeas']],
   ['Hooghly, West Bengal',   22.90, 88.40, 'alluvial', false, ['jute', 'rice']],
+  ['Latur, Maharashtra',     18.40, 76.56, 'black',    false, ['soybean', 'pigeonpeas', 'jowar', 'chickpea']],
+  ['Solapur, Maharashtra',   17.68, 75.91, 'black',    false, ['jowar', 'pigeonpeas', 'bajra', 'pomegranate']],
+  ['Kolhapur, Maharashtra',  16.70, 74.24, 'black',    true,  ['sugarcane', 'rice', 'soybean', 'groundnut']],
   ['Lucknow, Uttar Pradesh', 26.85, 80.95, 'alluvial', true,  ['rice', 'lentil', 'chickpea', 'mango', 'maize']],
 ];
 
@@ -94,23 +97,32 @@ check('factor contributions sum exactly at outlook 70', exact === crops, `${exac
 
 // 3. Rain-fed farm, 70% outlook: water-hungry rice drops, drought-tolerant pigeon pea holds.
 const find = (cmp, crop) => cmp.crops.find((c) => c.crop === crop) ?? null;
-const full = (name, irrigation, outlook) => compareOutlook(ctxFor(name, irrigation, outlook), { top: 22 });
+const full = (name, irrigation, outlook) => compareOutlook(ctxFor(name, irrigation, outlook), { top: 99 });
+// Crops that move above pigeon pea in the dry year. A drought-hardy crop may only be passed by
+// crops the dry year did not hurt either (their match held or rose), never by a crop that fell.
+const passedBy = (cmp, crop) => {
+  const me = find(cmp, crop);
+  return cmp.crops.filter((c) => c.normal.rank > me.normal.rank && c.outlook.rank < me.outlook.rank);
+};
+const onlyHardyPass = (cmp, crop) => passedBy(cmp, crop).every((c) => c.matchChange >= 0);
 const indore = full('Indore, Madhya Pradesh', 'rainfed', 70);
 const iRice = find(indore, 'rice');
 const iPigeon = find(indore, 'pigeonpeas');
 check('Indore rain-fed @70%: rice drops in rank', iRice.outlook.rank > iRice.normal.rank,
   `#${iRice.normal.rank} → #${iRice.outlook.rank}, ${iRice.normal.match}% → ${iRice.outlook.match}%`);
-check('Indore rain-fed @70%: pigeon pea does not drop', iPigeon.outlook.rank <= iPigeon.normal.rank,
-  `#${iPigeon.normal.rank} → #${iPigeon.outlook.rank}, ${iPigeon.normal.match}% → ${iPigeon.outlook.match}%`);
+check('Indore rain-fed @70%: pigeon pea holds its match and is passed only by crops the drought did not hurt',
+  iPigeon.matchChange >= 0 && onlyHardyPass(indore, 'pigeonpeas'),
+  `#${iPigeon.normal.rank} → #${iPigeon.outlook.rank}, ${iPigeon.normal.match}% → ${iPigeon.outlook.match}%` +
+  (passedBy(indore, 'pigeonpeas').length ? `; passed by ${passedBy(indore, 'pigeonpeas').map((c) => c.crop).join(', ')}` : ''));
 
 // Same pattern across the rain-fed dryland districts. Pigeon pea's own MATCH must not fall;
-// its rank may slip a place where another dryland crop (e.g. cotton) gains even more.
+// its rank may slip only where another dryland crop (e.g. cotton, rabi jowar) gains even more.
 for (const name of ['Nagpur, Maharashtra', 'Baramati, Maharashtra', 'Lucknow, Uttar Pradesh']) {
   const cmp = full(name, 'rainfed', 70);
   const rice = find(cmp, 'rice');
   const pp = find(cmp, 'pigeonpeas');
-  check(`${name.split(',')[0]} rain-fed @70%: rice drops, pigeon pea match holds and stays top 5`,
-    rice.outlook.rank > rice.normal.rank && rice.matchChange < 0 && pp.matchChange >= 0 && pp.outlook.rank <= 5,
+  check(`${name.split(',')[0]} rain-fed @70%: rice drops, pigeon pea holds and is passed only by hardy crops`,
+    rice.outlook.rank > rice.normal.rank && rice.matchChange < 0 && pp.matchChange >= 0 && onlyHardyPass(cmp, 'pigeonpeas'),
     `rice #${rice.normal.rank}→#${rice.outlook.rank}; pigeon pea #${pp.normal.rank}→#${pp.outlook.rank} (${pp.normal.match}%→${pp.outlook.match}%)`);
 }
 

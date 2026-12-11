@@ -4,6 +4,8 @@
  *
  * Start the server first, then: npm run smoke
  */
+import { REQUIREMENTS } from '../src/data/cropRequirements.js';
+
 const BASE = process.env.BASE || 'http://localhost:5000/api';
 
 const DEMO = {
@@ -123,7 +125,7 @@ const topRec = pred.data?.recommendations?.[0];
 check('climate derived for the farm', pred.data?.climate?.months?.length === 12, `${pred.data?.climate?.rainfall} mm/yr`);
 check('top crop named with match %', !!topRec?.crop && topRec.match > 0, `${topRec?.label} ${topRec?.match}%`);
 check('real-world fit for Baramati (black soil, borewell)',
-  ['cotton', 'pigeonpeas', 'pomegranate', 'chickpea', 'mothbeans', 'blackgram', 'maize', 'banana', 'grapes', 'orange'].includes(topRec?.crop));
+  ['jowar', 'sugarcane', 'soybean', 'onion', 'cotton', 'pigeonpeas', 'pomegranate', 'chickpea', 'mothbeans', 'blackgram', 'maize', 'banana', 'grapes', 'orange'].includes(topRec?.crop));
 check('every factor explained in plain words', topRec?.factors?.every((f) => f.note));
 const sum = topRec?.factors?.reduce((a, f) => a + f.contribution, 0);
 check('factor contributions sum exactly to the match', Math.abs(Math.exp(sum) * 100 - topRec?.match) < 0.1, `exp(Σ) = ${(Math.exp(sum) * 100).toFixed(1)}%`);
@@ -131,7 +133,8 @@ check('profit estimated (Phase 4)', Number.isFinite(topRec?.profit?.profitPerAcr
 check('fertiliser doses in bags (Phase 5)', topRec?.soilAdvice?.fertilisers?.length > 0, topRec?.soilAdvice?.fertilisers?.map((x) => `${x.name} ${x.kgPerAcre}kg`).join(', '));
 
 const kharif = await call('/predict', { method: 'POST', body: { soil: {}, season: 'rabi' } });
-check('season filter', kharif.ok && kharif.data.recommendations.every((r) => r.season === 'Rabi'));
+check('season filter', kharif.ok && kharif.data.recommendations.every((r) => ['Rabi', 'Annual'].includes(r.season)),
+  kharif.data?.recommendations?.map((r) => `${r.label} (${r.season})`).join(', '));
 
 // Season rain outlook: every plan says what rain it was planned for.
 const OUTLOOK_STATES = ['applied', 'no-signal', 'dry-season', 'not-covered', 'unavailable'];
@@ -147,7 +150,7 @@ check('constraints applied', custom.ok);
 check('feasible crops returned', custom.data?.feasible?.length > 0, `${custom.data?.feasible?.length} feasible`);
 check('infeasible crops explain themselves', custom.data?.infeasible?.every((c) => c.reasons?.length > 0));
 check('ranking uses profit', custom.data?.feasible?.every((c) => c.profitFit != null));
-check('all 22 crops considered', custom.data.feasible.length + custom.data.infeasible.length >= 8);
+check('all crops considered', custom.data.feasible.length + custom.data.infeasible.length >= 8);
 
 const why = await call(`/predict/${pred.data.id}/explain/rice`);
 check('can explain a crop that was not recommended', why.ok && why.data.crop === 'rice', why.data?.concerns?.[0]);
@@ -173,7 +176,7 @@ const withFb = await call(`/predict/${pred.data.id}`);
 check('saved plan carries its harvest report', withFb.data?.feedback?.rain === 'less');
 
 const market = await call('/predict/market/prices');
-check('market prices listed', market.ok && market.data.prices.length === 22, market.data?.live ? 'live Agmarknet' : 'reference / MSP');
+check('market prices listed', market.ok && market.data.prices.length === Object.keys(REQUIREMENTS).length, market.data?.live ? 'live Agmarknet' : 'reference / MSP');
 
 const history = await call('/predict/history');
 check('history records the prediction', history.ok && history.data.history.length > 0);

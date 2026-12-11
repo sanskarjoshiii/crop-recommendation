@@ -260,7 +260,7 @@ router.put('/:id/feedback', requireAuth, async (req, res, next) => {
   }
 });
 
-/** Re-rank all 22 crops by budget, duration, preference and profit. */
+/** Re-rank all 33 crops by budget, duration, preference and profit. */
 router.post('/:id/customize', requireAuth, async (req, res, next) => {
   try {
     const record = await Prediction.findOne({ _id: req.params.id, user: req.user._id });

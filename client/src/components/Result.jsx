@@ -249,7 +249,7 @@ function Planner({ id }) {
 
   return (
     <div className="panel no-print">
-      <div className="section-title"><h3>{t('plan_budget')}</h3><span className="muted small">Ranks all 22 crops by fit, profit, cost and time</span></div>
+      <div className="section-title"><h3>{t('plan_budget')}</h3><span className="muted small">Ranks all 33 crops by fit, profit, cost and time</span></div>
       <div className="split">
         <div>
           <span className="q" style={{ fontSize: 16 }}>{t('budget')}: <b>{rs(budget)}</b></span>

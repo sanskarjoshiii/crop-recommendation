@@ -1,5 +1,6 @@
 /**
- * Per-crop agronomic and economic reference data for the 22 crops in the dataset.
+ * Per-crop agronomic and economic reference data: the 22 dataset crops and 12 crops added
+ * because they are major in Maharashtra.
  *
  * IMPORTANT — these are *indicative reference figures* for Indian conditions, compiled
  * for decision support. They are not measured values and not live market data. Costs and
@@ -40,6 +41,17 @@ export const CROP_META = {
   orange:      { label: 'Orange',       category: 'Fruit',   durationDays: 240, costPerAcre: 55000,  yieldPerAcre: 60,  water: 'medium', season: 'Perennial', perennial: true, establishmentYears: 4 },
   pomegranate: { label: 'Pomegranate',  category: 'Fruit',   durationDays: 180, costPerAcre: 60000,  yieldPerAcre: 40,  water: 'low',    season: 'Perennial', perennial: true, establishmentYears: 3 },
   coconut:     { label: 'Coconut',      category: 'Plantation', durationDays: 365, costPerAcre: 40000, yieldPerAcre: 60, water: 'high',  season: 'Perennial', perennial: true, establishmentYears: 6 },
+  soybean:     { label: 'Soybean',      category: 'Oilseed', durationDays: 100, costPerAcre: 20000,  yieldPerAcre: 9,   water: 'medium', season: 'Kharif' },
+  jowar:       { label: 'Jowar (rabi)', category: 'Cereal',  durationDays: 115, costPerAcre: 12000,  yieldPerAcre: 8,   water: 'low',    season: 'Rabi'   },
+  bajra:       { label: 'Bajra',        category: 'Cereal',  durationDays: 85,  costPerAcre: 11000,  yieldPerAcre: 8,   water: 'low',    season: 'Kharif' },
+  wheat:       { label: 'Wheat',        category: 'Cereal',  durationDays: 115, costPerAcre: 22000,  yieldPerAcre: 14,  water: 'medium', season: 'Rabi'   },
+  ragi:        { label: 'Ragi (nachni)', category: 'Cereal', durationDays: 110, costPerAcre: 12000,  yieldPerAcre: 6,   water: 'low',    season: 'Kharif' },
+  groundnut:   { label: 'Groundnut',    category: 'Oilseed', durationDays: 110, costPerAcre: 25000,  yieldPerAcre: 8,   water: 'medium', season: 'Kharif' },
+  sunflower:   { label: 'Sunflower',    category: 'Oilseed', durationDays: 95,  costPerAcre: 15000,  yieldPerAcre: 5,   water: 'low',    season: 'Kharif' },
+  onion:       { label: 'Onion',        category: 'Vegetable', durationDays: 120, costPerAcre: 65000, yieldPerAcre: 100, water: 'medium', season: 'Rabi' },
+  turmeric:    { label: 'Turmeric',     category: 'Spice',   durationDays: 240, costPerAcre: 90000,  yieldPerAcre: 25,  water: 'medium', season: 'Kharif' },
+  sugarcane:   { label: 'Sugarcane',    category: 'Cash',    durationDays: 365, costPerAcre: 75000,  yieldPerAcre: 320, water: 'high',   season: 'Annual' },
+  cashew:      { label: 'Cashew',       category: 'Plantation', durationDays: 150, costPerAcre: 30000, yieldPerAcre: 4, water: 'low',   season: 'Perennial', perennial: true, establishmentYears: 3 },
   coffee:      { label: 'Coffee',       category: 'Plantation', durationDays: 270, costPerAcre: 70000, yieldPerAcre: 8,  water: 'medium', season: 'Perennial', perennial: true, establishmentYears: 4 },
 };
 
