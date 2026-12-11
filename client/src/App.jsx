@@ -12,6 +12,7 @@ import Predict from './pages/Predict.jsx';
 import History from './pages/History.jsx';
 import Market from './pages/Market.jsx';
 import SavedResult from './pages/SavedResult.jsx';
+import Admin from './pages/Admin.jsx';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -48,6 +49,7 @@ export default function App() {
           <Route path="/result/:id" element={guard(<Shell><SavedResult /></Shell>)} />
           <Route path="/history" element={guard(<Shell><History /></Shell>)} />
           <Route path="/market" element={guard(<Shell><Market /></Shell>)} />
+          <Route path="/admin" element={guard(<Shell><Admin /></Shell>)} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthContext.Provider>
@@ -60,6 +62,7 @@ function Shell({ children }) {
   const { t } = useLang();
   const navigate = useNavigate();
   const items = [['/recommend', t('nav_recommend')], ['/farm', t('nav_farm')], ['/market', t('nav_market')], ['/history', t('nav_history')]];
+  if (user.role === 'admin') items.push(['/admin', 'Admin']);
 
   return (
     <>

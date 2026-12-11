@@ -59,4 +59,14 @@ export const api = {
   result: (id) => request(`/predict/${id}`),
   remove: (id) => request(`/predict/${id}`, { method: 'DELETE' }),
   prices: () => request('/predict/market/prices'),
+
+  admin: {
+    meta: () => request('/admin/meta'),
+    outlooks: () => request('/admin/outlooks'),
+    createOutlook: (body) => request('/admin/outlooks', { method: 'POST', body }),
+    updateOutlook: (id, body) => request(`/admin/outlooks/${id}`, { method: 'PUT', body }),
+    deleteOutlook: (id) => request(`/admin/outlooks/${id}`, { method: 'DELETE' }),
+    users: (q) => request(`/admin/users?q=${encodeURIComponent(q)}`),
+    setRole: (id, role) => request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
+  },
 };
