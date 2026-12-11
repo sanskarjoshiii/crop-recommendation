@@ -3,7 +3,7 @@ import Profile from '../models/Profile.js';
 import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStats } from '../ml/model.js';
-import { rankCrops, scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
+import { rankCrops, scoreCrop, compareOutlook, RAINFALL_OUTLOOK } from '../ml/suitability.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
@@ -95,6 +95,7 @@ router.post('/', requireAuth, async (req, res, next) => {
     }
 
     const ranked = rankCrops(ctx, { season });
+    const comparison = compareOutlook(ctx, { season }, ranked);
     const prices = await getPrices(ranked.slice(0, 8).map((r) => r.crop), ctx.state);
     const recommendations = ranked.slice(0, 3).map((r) => enrich(r, ctx, prices));
     const others = ranked.slice(3, 8).map((r) => ({
@@ -128,7 +129,7 @@ router.post('/', requireAuth, async (req, res, next) => {
       warnings,
     });
 
-    res.json(shape(record));
+    res.json({ ...shape(record), rainfallOutlook: ctx.rainfallOutlook, comparison });
   } catch (err) {
     next(err);
   }

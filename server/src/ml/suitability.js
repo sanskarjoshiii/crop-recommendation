@@ -236,6 +236,32 @@ export function rankCrops(ctx, { season = null } = {}) {
     .sort((a, b) => b.match - a.match);
 }
 
+/**
+ * Normal year vs the chosen rainfall outlook: rank and match of the leading crops in both
+ * scenarios, so the UI can show which crops move up or down. Both rankings come from
+ * rankCrops / scoreCrop — the outlook is the only thing that differs.
+ *
+ * @param ranked  the outlook ranking if the caller already has it (avoids re-scoring)
+ * @returns { rainfallOutlook, top, crops: [{ crop, label, normal:{rank,match}, outlook:{rank,match}, rankChange, matchChange }] }
+ *          rankChange > 0 means the crop moves UP in the chosen scenario.
+ */
+export function compareOutlook(ctx, { season = null, top = 5 } = {}, ranked = null) {
+  const outlook = ctx.rainfallOutlook ?? RAINFALL_OUTLOOK.normal;
+  const chosen = ranked ?? rankCrops(ctx, { season });
+  const normal = outlook === RAINFALL_OUTLOOK.normal ? chosen : rankCrops({ ...ctx, rainfallOutlook: RAINFALL_OUTLOOK.normal }, { season });
+  const position = (list) => new Map(list.map((r, i) => [r.crop, { rank: i + 1, match: r.match }]));
+  const inNormal = position(normal);
+  const inOutlook = position(chosen);
+  const labels = new Map(chosen.map((r) => [r.crop, r.label]));
+  const keys = [...new Set([...chosen.slice(0, top), ...normal.slice(0, top)].map((r) => r.crop))];
+  const crops = keys.map((crop) => {
+    const n = inNormal.get(crop);
+    const o = inOutlook.get(crop);
+    return { crop, label: labels.get(crop), normal: n, outlook: o, rankChange: n.rank - o.rank, matchChange: Math.round((o.match - n.match) * 10) / 10 };
+  }).sort((a, b) => a.outlook.rank - b.outlook.rank);
+  return { rainfallOutlook: outlook, top, crops };
+}
+
 function levelWord(v, n) {
   const cut = { N: [45, 90], P: [30, 70], K: [25, 60] }[n];
   return v < cut[0] ? 'Low' : v < cut[1] ? 'Medium' : 'High';
