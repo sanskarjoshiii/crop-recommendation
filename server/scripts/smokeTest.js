@@ -72,6 +72,9 @@ check('wrong password is rejected', badLogin.status === 401);
 const noAuth = await fetch(`${BASE}/predict/meta`).then((r) => r.status);
 check('unauthenticated request still reads public meta', noAuth === 200);
 
+const adminGate = await call('/admin/outlooks');
+check('farmer cannot open the admin console', adminGate.status === 403);
+
 // 3. Location
 const places = await call('/profile/places?q=Baramati');
 check(

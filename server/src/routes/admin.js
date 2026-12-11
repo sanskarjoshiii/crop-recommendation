@@ -1,0 +1,135 @@
+import express from 'express';
+import mongoose from 'mongoose';
+import SeasonOutlook from '../models/SeasonOutlook.js';
+import User from '../models/User.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import { REGIONS } from '../data/regions.js';
+
+/**
+ * Admin console: official seasonal outlooks (IMD) and who may act as an advisor.
+ * Everything here is admin-only; the role check runs after the session check.
+ */
+const router = express.Router();
+router.use(requireAuth, requireRole('admin'));
+
+const bad = (res, error) => res.status(400).json({ error });
+const isId = (id) => mongoose.isValidObjectId(id);
+
+/** Parse a yyyy-mm-dd (or ISO) string; null if absent, NaN-date if malformed. */
+function parseDate(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+/**
+ * Validate an outlook body. Returns { value } or { error }. Rules beyond the schema's:
+ * months unique and in sowing order as entered, valid-until not before issued-on.
+ */
+function readOutlook(b = {}) {
+  const region = String(b.region ?? '').trim();
+  if (!REGIONS.includes(region)) return { error: 'Choose India or a state from the list' };
+
+  const title = String(b.title ?? '').trim();
+  if (title.length < 3 || title.length > 120) return { error: 'Give the outlook a title (3–120 characters)' };
+
+  const months = Array.isArray(b.months) ? b.months.map(Number) : [];
+  if (!months.length || months.some((m) => !Number.isInteger(m) || m < 1 || m > 12)) return { error: 'Pick the months the outlook covers' };
+  if (new Set(months).size !== months.length) return { error: 'Each month can be picked once' };
+
+  const expectedPct = Number(b.expectedPct);
+  if (!Number.isFinite(expectedPct) || expectedPct < 50 || expectedPct > 150) return { error: 'Expected rainfall must be 50–150% of normal' };
+
+  const chanceLess = Number(b.chanceLess);
+  const chanceMore = Number(b.chanceMore);
+  for (const [n, v] of [['less', chanceLess], ['more', chanceMore]]) {
+    if (!Number.isFinite(v) || v < 0 || v > 100) return { error: `Chance of ${n} rain must be 0–100%` };
+  }
+  if (chanceLess + chanceMore > 100) return { error: 'Chances of less and more rain cannot add up to more than 100%' };
+
+  const source = String(b.source ?? '').trim() || 'IMD Long Range Forecast';
+  if (source.length > 120) return { error: 'Source is too long' };
+  const sourceUrl = String(b.sourceUrl ?? '').trim();
+  if (sourceUrl && !/^https:\/\/\S+$/i.test(sourceUrl)) return { error: 'Source link must start with https://' };
+
+  const issuedOn = parseDate(b.issuedOn);
+  const validUntil = parseDate(b.validUntil);
+  const nextUpdate = parseDate(b.nextUpdate);
+  if (!issuedOn) return { error: 'Enter the date the outlook was issued' };
+  if (!validUntil) return { error: 'Enter the last day the outlook applies' };
+  if (nextUpdate === undefined) return { error: 'Next update is not a valid date' };
+  if (validUntil < issuedOn) return { error: 'Valid until cannot be before the issue date' };
+
+  return {
+    value: {
+      region, title, months,
+      expectedPct: Math.round(expectedPct), chanceLess: Math.round(chanceLess), chanceMore: Math.round(chanceMore),
+      source, sourceUrl, issuedOn, validUntil, nextUpdate: nextUpdate ?? null,
+      active: b.active === undefined ? true : Boolean(b.active),
+    },
+  };
+}
+
+router.get('/meta', (req, res) => res.json({ regions: REGIONS, roles: ['farmer', 'advisor', 'admin'] }));
+
+router.get('/outlooks', async (req, res, next) => {
+  try {
+    const list = await SeasonOutlook.find().sort({ issuedOn: -1 }).limit(200).lean();
+    const now = new Date();
+    res.json({ outlooks: list.map((o) => ({ ...o, inForce: o.active && new Date(o.validUntil) >= now })) });
+  } catch (err) { next(err); }
+});
+
+router.post('/outlooks', async (req, res, next) => {
+  try {
+    const { value, error } = readOutlook(req.body);
+    if (error) return bad(res, error);
+    const doc = await SeasonOutlook.create({ ...value, createdBy: req.user._id });
+    res.status(201).json({ outlook: doc });
+  } catch (err) { next(err); }
+});
+
+router.put('/outlooks/:id', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Outlook not found' });
+    const { value, error } = readOutlook(req.body);
+    if (error) return bad(res, error);
+    const doc = await SeasonOutlook.findByIdAndUpdate(req.params.id, value, { new: true, runValidators: true });
+    if (!doc) return res.status(404).json({ error: 'Outlook not found' });
+    res.json({ outlook: doc });
+  } catch (err) { next(err); }
+});
+
+router.delete('/outlooks/:id', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Outlook not found' });
+    const doc = await SeasonOutlook.findByIdAndDelete(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Outlook not found' });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/** Find accounts by email or name. Requires a query so the console never dumps every user. */
+router.get('/users', async (req, res, next) => {
+  try {
+    const q = String(req.query.q ?? '').trim();
+    if (q.length < 2) return res.json({ users: [] });
+    const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const users = await User.find({ $or: [{ email: rx }, { name: rx }] }).sort({ createdAt: -1 }).limit(20);
+    res.json({ users: users.map((u) => ({ id: u._id, name: u.name, email: u.email, role: u.effectiveRole(), fromEnv: u.effectiveRole() === 'admin' && u.role !== 'admin', createdAt: u.createdAt })) });
+  } catch (err) { next(err); }
+});
+
+router.patch('/users/:id/role', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Account not found' });
+    const role = String(req.body?.role ?? '');
+    if (!['farmer', 'advisor', 'admin'].includes(role)) return bad(res, 'Role must be farmer, advisor or admin');
+    if (String(req.params.id) === String(req.user._id)) return bad(res, 'You cannot change your own role');
+    const user = await User.findByIdAndUpdate(req.params.id, { role }, { new: true });
+    if (!user) return res.status(404).json({ error: 'Account not found' });
+    res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.effectiveRole() } });
+  } catch (err) { next(err); }
+});
+
+export default router;
