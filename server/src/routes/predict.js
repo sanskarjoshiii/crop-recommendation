@@ -4,7 +4,7 @@ import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStats } from '../ml/model.js';
 import { scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
-import { rankForSeason, compareRankings } from '../ml/seasonOutlook.js';
+import { rankForSeason, compareRankings, describeCrop } from '../ml/seasonOutlook.js';
 import { getSeasonalForecast } from '../services/seasonalForecast.js';
 import SeasonOutlook from '../models/SeasonOutlook.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
@@ -287,7 +287,9 @@ router.get('/:id/explain/:crop', requireAuth, async (req, res, next) => {
 
     const ctx = contextOf(record);
     const prices = await getPrices([crop], ctx.state);
-    res.json(enrich(scoreAsShown(crop, ctx), ctx, prices));
+    // Legacy plans (no stored basis) are described on their what-if or a normal year.
+    const described = ctx.basisFactors ? describeCrop(crop, ctx, ctx.basisFactors[crop] ?? null) : scoreAsShown(crop, ctx);
+    res.json(enrich(described, ctx, prices));
   } catch (err) {
     next(err);
   }

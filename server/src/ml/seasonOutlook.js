@@ -175,6 +175,25 @@ function planB(r, ranked) {
   return pick ? { crop: pick.crop, label: pick.label, dryMatch: pick.scenarios.dry, durationDays: pick.meta?.durationDays ?? null } : null;
 }
 
+/**
+ * One crop on a known basis (stored month factors, or null for a normal year), with the same
+ * stress scenarios and label as in the ranked list — for "why not this crop?".
+ */
+export function describeCrop(crop, ctx, factors = null) {
+  const base = { ...ctx, rainfallOutlook: undefined, monthFactors: undefined };
+  const whatIf = ctx.rainfallOutlook != null && ctx.rainfallOutlook !== RAINFALL_OUTLOOK.normal;
+  const f = whatIf ? Array(12).fill(ctx.rainfallOutlook / 100) : factors;
+  const normal = scoreCrop(crop, base);
+  const result = f ? scoreCrop(crop, { ...base, monthFactors: f }) : normal;
+  const scenarios = {
+    normal: normal.match,
+    dry: scoreCrop(crop, { ...base, monthFactors: stressed(f, STRESS.dry / 100) }).match,
+    wet: scoreCrop(crop, { ...base, monthFactors: stressed(f, STRESS.wet / 100) }).match,
+  };
+  const basis = whatIf ? { type: 'whatif', pct: ctx.rainfallOutlook } : f ? { type: 'forecast', status: 'applied' } : { type: 'normal' };
+  return { ...result, basis, scenarios, advice: adviceFor(result, scenarios, !!f) };
+}
+
 /** Normal year vs this season: rank and match in both, for the "compare" view. */
 export function compareRankings(normalRanked, ranked, top = 5) {
   const pos = (list) => new Map(list.map((r, i) => [r.crop, { rank: i + 1, match: r.match }]));
