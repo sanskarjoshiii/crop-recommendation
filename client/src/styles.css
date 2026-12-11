@@ -416,6 +416,23 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .cp-more summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--green-600); }
 .cp-list + .cp-more { border-top: 1px solid var(--line); padding-top: 14px; }
 
+/* ======================= Account settings ======================= */
+.settings .q { margin-bottom: 6px; }
+.settings > p.muted { max-width: 640px; line-height: 1.5; }
+.alerts-form { display: grid; gap: 18px; margin-top: 20px; }
+.alerts-phone { max-width: 360px; }
+.alerts-phone small { font-size: 12px; line-height: 1.45; }
+.phone-input { display: flex; align-items: stretch; }
+.phone-input span { display: grid; place-items: center; padding: 0 14px; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius) 0 0 var(--radius); background: var(--surface); color: var(--muted); font-size: 15px; }
+.phone-input .input { border-radius: 0 var(--radius) var(--radius) 0; }
+.notice { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; max-width: 720px; }
+.notice p { font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+.consent { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; font-weight: 500; font-size: 15px; cursor: pointer; }
+.consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--green); flex: none; }
+.alerts-on { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.btn.danger { background: #fff; border-color: #fca5a5; color: #b91c1c; }
+.btn.danger:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
 /* ======================= Harvest report ======================= */
 .harvest fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .harvest legend { font-weight: 500; font-size: 14px; color: var(--ink-2); margin-bottom: 10px; padding: 0; }

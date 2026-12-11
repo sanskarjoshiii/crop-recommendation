@@ -105,6 +105,18 @@ function Outlooks() {
     } catch (err) { setError(err.message); }
   };
 
+  const sendAlert = async (o) => {
+    if (!window.confirm(`Send “${o.title}” as a rain alert to farmers in ${o.region === 'India' ? 'all states' : o.region} who turned alerts on? Each farmer gets it once.`)) return;
+    setError(''); setNote('');
+    try {
+      const r = await api.admin.sendOutlookAlert(o._id);
+      const done = r.sent + r.logged;
+      setNote(r.provider === 'log'
+        ? `${done} alert${done === 1 ? '' : 's'} prepared (${r.skipped} already had it). No messages left the server: set ALERT_PROVIDER on the server to send them.`
+        : `${r.sent} alert${r.sent === 1 ? '' : 's'} sent, ${r.skipped} already had it${r.failed ? `, ${r.failed} failed` : ''}.`);
+    } catch (err) { setError(err.message); }
+  };
+
   const remove = async (o) => {
     if (!window.confirm(`Delete “${o.title}”? This cannot be undone. Withdrawing keeps it on record instead.`)) return;
     setError(''); setNote('');
@@ -224,6 +236,7 @@ function Outlooks() {
                     <td><span className={`badge ${tone}`}>{label}</span></td>
                     <td className="admin-actions"><div>
                       <button className="linkish" onClick={() => open(o)}>Edit</button>
+                      {o.inForce && <button className="linkish" onClick={() => sendAlert(o)}>Send alert</button>}
                       <button className="linkish" onClick={() => toggle(o)}>{o.active ? 'Withdraw' : 'Restore'}</button>
                       <button className="linkish danger" onClick={() => remove(o)}>Delete</button>
                     </div></td>

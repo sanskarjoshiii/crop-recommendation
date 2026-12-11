@@ -5,6 +5,7 @@ import { useAuth } from '../App.jsx';
 import { useLang } from '../lib/i18n.jsx';
 import { Hills } from '../components/Art.jsx';
 import { Search, Crosshair, Pin, Check } from '../components/Icons.jsx';
+import { RainAlerts, DeleteAccount } from '../components/AccountSettings.jsx';
 
 const EMPTY = {
   state: '', district: '', taluka: '', village: '', pincode: '',
@@ -154,6 +155,8 @@ export default function ProfilePage() {
           <div><button className="btn sun big" disabled={!has || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : t('save_farm')}</button>
             {!has && <span className="muted small" style={{ marginLeft: 12 }}>Set your location first</span>}</div>
         </div>
+        <RainAlerts />
+        <DeleteAccount />
       </div>
     </>
   );

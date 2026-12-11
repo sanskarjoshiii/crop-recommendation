@@ -44,6 +44,10 @@ export const api = {
   register: (body) => request('/auth/register', { method: 'POST', body, auth: false }),
   login: (body) => request('/auth/login', { method: 'POST', body, auth: false }),
   me: () => request('/auth/me'),
+  alerts: () => request('/auth/alerts'),
+  alertsOn: (body) => request('/auth/alerts', { method: 'PUT', body }),
+  alertsOff: () => request('/auth/alerts', { method: 'DELETE' }),
+  deleteAccount: (password) => request('/auth/me', { method: 'DELETE', body: { password } }),
 
   getProfile: () => request('/profile'),
   saveProfile: (body) => request('/profile', { method: 'PUT', body }),
@@ -66,6 +70,7 @@ export const api = {
     outlooks: () => request('/admin/outlooks'),
     createOutlook: (body) => request('/admin/outlooks', { method: 'POST', body }),
     updateOutlook: (id, body) => request(`/admin/outlooks/${id}`, { method: 'PUT', body }),
+    sendOutlookAlert: (id) => request(`/admin/outlooks/${id}/alert`, { method: 'POST' }),
     deleteOutlook: (id) => request(`/admin/outlooks/${id}`, { method: 'DELETE' }),
     users: (q) => request(`/admin/users?q=${encodeURIComponent(q)}`),
     feedback: () => request('/admin/feedback'),
