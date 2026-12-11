@@ -13,6 +13,7 @@ export default function Result({ data, onReset }) {
   const [sel, setSel] = useState(0);
   const [extra, setExtra] = useState(null);
   const crop = extra ?? data.recommendations[sel];
+  const outlook = data.rainfallOutlook ?? 100; // older saved plans have no outlook: normal year
 
   async function explain(key) {
     try {
@@ -24,7 +25,9 @@ export default function Result({ data, onReset }) {
   return (
     <div className="stack">
       <Climate c={data.climate} location={data.location} irrigation={data.irrigation} />
+      {outlook < 90 && <div className="warn-box"><Drop /> {t('deficit_warn').replace('{pct}', outlook)}</div>}
       {data.warnings?.map((w, i) => <div className="warn-box" key={i}><Warn /> {w}</div>)}
+      {outlook !== 100 && data.comparison?.crops?.length > 0 && <OutlookComparison c={data.comparison} />}
 
       <div>
         <div className="section-title">
@@ -62,6 +65,35 @@ export default function Result({ data, onReset }) {
       )}
 
       <Planner id={data.id} />
+    </div>
+  );
+}
+
+/** Normal year vs the chosen rainfall outlook — who moves up or down. */
+function OutlookComparison({ c }) {
+  const { t } = useLang();
+  const cell = (s) => <><b>#{s.rank}</b> <span className="muted small">· {Math.round(s.match)}%</span></>;
+  return (
+    <div className="panel">
+      <div className="section-title"><h3>{t('cmp_title')}</h3><span className="muted small">{t('rain_pct').replace('{pct}', c.rainfallOutlook)}</span></div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="plain">
+          <thead><tr><th>{t('cmp_crop')}</th><th>{t('cmp_normal')}</th><th>{t('cmp_season')}</th><th>{t('cmp_change')}</th></tr></thead>
+          <tbody>
+            {c.crops.map((r) => (
+              <tr key={r.crop}>
+                <td><b>{r.label}</b></td>
+                <td style={{ whiteSpace: 'nowrap' }}>{cell(r.normal)}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{cell(r.outlook)}</td>
+                <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: r.rankChange > 0 ? 'var(--green-600)' : r.rankChange < 0 ? 'var(--red)' : 'var(--muted)' }}>
+                  {r.rankChange > 0 ? `▲ ${r.rankChange} ${t('cmp_up')}` : r.rankChange < 0 ? `▼ ${-r.rankChange} ${t('cmp_down')}` : `– ${t('cmp_same')}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted" style={{ marginTop: 10 }}>{t('cmp_note')}</p>
     </div>
   );
 }
