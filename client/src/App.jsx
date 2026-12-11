@@ -1,6 +1,6 @@
 import { useEffect, useState, createContext, useContext } from 'react';
 import { Routes, Route, Navigate, NavLink, Link, useNavigate } from 'react-router-dom';
-import { api, getToken, setToken } from './lib/api.js';
+import { api, getToken, setToken, clearOfflineData } from './lib/api.js';
 import { LangProvider, LangSwitch, useLang } from './lib/i18n.jsx';
 import { Logo } from './components/Art.jsx';
 import { Logout } from './components/Icons.jsx';
@@ -30,8 +30,8 @@ export default function App() {
       .finally(() => setLoading(false));
   }, []);
 
-  const signIn = (token, u, p = null) => { setToken(token); setUser(u); setProfile(p); };
-  const signOut = () => { setToken(null); setUser(null); setProfile(null); };
+  const signIn = (token, u, p = null) => { clearOfflineData(); setToken(token); setUser(u); setProfile(p); };
+  const signOut = () => { clearOfflineData(); setToken(null); setUser(null); setProfile(null); };
 
   if (loading) return <div className="loader" style={{ minHeight: '100vh', background: 'var(--bg)' }}><i /></div>;
 
@@ -57,10 +57,24 @@ export default function App() {
   );
 }
 
+/** Tracks the browser's connection, for the offline notice. */
+function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
+  return online;
+}
+
 function Shell({ children }) {
   const { user, profile, signOut } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
+  const online = useOnline();
   const items = [['/recommend', t('nav_recommend')], ['/farm', t('nav_farm')], ['/market', t('nav_market')], ['/history', t('nav_history')]];
   if (user.role === 'admin') items.push(['/admin', 'Admin']);
 
@@ -82,6 +96,7 @@ function Shell({ children }) {
           </button>
         </div>
       </header>
+      {!online && <div className="offline-bar" role="status">{t('offline_bar')}</div>}
       <main className="page">{children}</main>
       <nav className="mobile-nav">
         {items.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}

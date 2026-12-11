@@ -9,6 +9,11 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+/** Forget the farmer data kept for offline use, so the next person on this phone cannot see it. */
+export function clearOfflineData() {
+  if ('caches' in window) caches.delete('kisan-user-data').catch(() => {});
+}
+
 export function logout() {
   setToken(null);
 }
@@ -20,11 +25,14 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new Error(navigator.onLine === false
+      ? 'You are offline. Connect to the internet and try again.'
+      : 'Could not reach KisanAI. Check your connection and try again.');
+  }
 
   let data = null;
   try {
