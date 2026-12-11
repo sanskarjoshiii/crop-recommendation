@@ -28,6 +28,33 @@ import { getModel } from './model.js';
 
 export const RAINFALL_OUTLOOK = { min: 50, max: 120, normal: 100 };
 
+/**
+ * Water-source reliability in a deficit year — keyed by the profile's `irrigation` field.
+ *
+ * Normally irrigation fully covers a rainfall shortfall (credit = 1). In a deficit year the
+ * source itself may run short, so the credit falls linearly from 1 at a normal year to the
+ * value below at the worst allowed outlook (RAINFALL_OUTLOOK.min = 50 %). Above-normal
+ * outlooks keep full credit. These are planning assumptions, not measured values — tune here.
+ */
+export const IRRIGATION_RELIABILITY = {
+  canal: 0.6,     // reservoir-fed: releases are cut when the monsoon fails
+  borewell: 0.6,  // groundwater drops, but storage buffers a single bad season
+  drip: 0.6,      // drip / sprinkler record HOW water is applied, not its source;
+  sprinkler: 0.6, //   assumed well / borewell-fed, the common case
+  farmpond: 0.3,  // fills from the same season's rain (not yet a profile option)
+  other: 0.5,     // unknown source: between the two
+  rainfed: 0,     // no irrigation credit at all
+};
+
+/** Fraction of a rainfall shortfall the farm's irrigation can still cover (0–1). */
+export function irrigationCredit(irrigation, outlook = RAINFALL_OUTLOOK.normal) {
+  if (irrigation === 'rainfed') return 0;
+  if (outlook >= RAINFALL_OUTLOOK.normal) return 1;
+  const keep = IRRIGATION_RELIABILITY[irrigation] ?? IRRIGATION_RELIABILITY.other;
+  const depth = (RAINFALL_OUTLOOK.normal - outlook) / (RAINFALL_OUTLOOK.normal - RAINFALL_OUTLOOK.min);
+  return Math.max(keep, 1 - (1 - keep) * depth);
+}
+
 const W ={ temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, N: 0.15, P: 0.15, K: 0.15 };
 const FLOOR = 0.03;
 
@@ -95,14 +122,20 @@ export function scoreCrop(crop, ctx) {
   const dryMonths = climate.months.filter((m) => m.rain * rf < 40).length;
   if (req.dryMonths != null) dryScore = Math.min(dryScore, trap(dryMonths, null, null, req.dryMonths, req.dryMonths + 5));
   const covered = irrigated && !req.rainfedOnly;
-  const sW = Math.min(wetScore, covered ? 1 : dryScore);
+  // Irrigation lifts the dry-side score towards 1 by the share of the shortfall the source
+  // can still cover. credit = 1 (any normal year) reproduces full coverage exactly.
+  const credit = covered ? irrigationCredit(ctx.irrigation, outlook) : 0;
+  const irrigatedDry = credit >= 1 ? 1 : dryScore + credit * (1 - dryScore);
+  const sW = Math.min(wetScore, covered ? irrigatedDry : dryScore);
   const shortfall = Math.max(0, wMin - rain);
   const rainValue = `${Math.round(rain)} mm` + (outlook !== RAINFALL_OUTLOOK.normal ? ` (${outlook}% of normal)` : '');
+  const atRisk = covered && credit < 1 && dryScore < 0.85
+    ? ` In a ${outlook}% rain year your water source may run short — irrigation counted at ${Math.round(credit * 100)}%.` : '';
   add('water', 'Water', sW, rainValue, `${wMin}–${wMax} mm`,
     wetScore < 0.85 ? `Too much rain (${Math.round(rain)} mm in ${period}) — risk of waterlogging and disease.`
-      : dryScore < 0.85 && covered && shortfall === 0 ? `Your irrigation carries it through ${dryMonths} dry months.`
+      : dryScore < 0.85 && covered && shortfall === 0 ? `Your irrigation carries it through ${dryMonths} dry months.${atRisk}`
       : dryScore < 0.85 && !covered && shortfall === 0 ? `${dryMonths} dry months a year — needs irrigation to survive them.`
-      : shortfall > 0 && covered ? `Rain gives ${Math.round(rain)} mm; your irrigation must supply about ${Math.round(shortfall)} mm more.`
+      : shortfall > 0 && covered ? `Rain gives ${Math.round(rain)} mm; your irrigation must supply about ${Math.round(shortfall)} mm more.${atRisk}`
       : shortfall > 0 ? `Rain gives only ${Math.round(rain)} mm in ${period}; crop needs ${wMin}+ mm. Needs irrigation.`
       : `Rainfall (${Math.round(rain)} mm in ${period}) meets the crop's needs.`);
 
@@ -183,6 +216,7 @@ export function scoreCrop(crop, ctx) {
     sowing: SOWING[season],
     needsIrrigation: !covered && dryScore < 0.85,
     irrigationShortfall: Math.round(shortfall),
+    irrigationCredit: Math.round(credit * 100) / 100,
     factors,
     explanation: {
       baseline: 0,
