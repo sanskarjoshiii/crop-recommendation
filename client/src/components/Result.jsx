@@ -74,7 +74,9 @@ function OutlookComparison({ c }) {
   const { t } = useLang();
   const cell = (s) => <><b>#{s.rank}</b> <span className="muted small">· {Math.round(s.match)}%</span></>;
   return (
-    <div className="panel">
+    // minWidth 0: as a grid item the panel would otherwise grow to the table's natural width
+    // and push the whole result page past a phone screen instead of scrolling the table.
+    <div className="panel" style={{ minWidth: 0 }}>
       <div className="section-title"><h3>{t('cmp_title')}</h3><span className="muted small">{t('rain_pct').replace('{pct}', c.rainfallOutlook)}</span></div>
       <div style={{ overflowX: 'auto' }}>
         <table className="plain">
