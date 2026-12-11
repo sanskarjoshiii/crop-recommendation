@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { useLang } from '../lib/i18n.jsx';
 import { Ring } from './Art.jsx';
-import { Check, Warn, Drop, Sun, Cloud, Mountain, Print, Calendar, Bag } from './Icons.jsx';
+import { Check, Warn, Drop, Sun, Cloud, Mountain, Print, Calendar, Bag, ArrowUpRight, Arrow } from './Icons.jsx';
+import SeasonOutlook, { AdviceTag } from './SeasonOutlook.jsx';
 
 export const rs = (n) => (n == null ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 const MONTHS = 'JFMAMJJASOND'.split('');
@@ -12,8 +13,10 @@ export default function Result({ data, onReset }) {
   const { t } = useLang();
   const [sel, setSel] = useState(0);
   const [extra, setExtra] = useState(null);
+  const [compare, setCompare] = useState(false);
   const crop = extra ?? data.recommendations[sel];
-  const outlook = data.rainfallOutlook ?? 100; // older saved plans have no outlook: normal year
+  // Plans saved before forecasts: a non-100 outlook was an advisor what-if; otherwise no card.
+  const outlook = data.outlook ?? (data.rainfallOutlook && data.rainfallOutlook !== 100 ? { status: 'whatif', pct: data.rainfallOutlook } : null);
 
   async function explain(key) {
     try {
@@ -25,9 +28,8 @@ export default function Result({ data, onReset }) {
   return (
     <div className="stack">
       <Climate c={data.climate} location={data.location} irrigation={data.irrigation} />
-      {outlook < 90 && <div className="warn-box"><Drop /> {t('deficit_warn').replace('{pct}', outlook)}</div>}
+      <SeasonOutlook o={outlook} />
       {data.warnings?.map((w, i) => <div className="warn-box" key={i}><Warn /> {w}</div>)}
-      {outlook !== 100 && data.comparison?.crops?.length > 0 && <OutlookComparison c={data.comparison} />}
 
       <div>
         <div className="section-title">
@@ -40,12 +42,12 @@ export default function Result({ data, onReset }) {
         <div className="tabs" id="detail">
           {data.recommendations.map((r, i) => (
             <button key={r.crop} className={`tab ${!extra && sel === i ? 'on' : ''}`} onClick={() => { setExtra(null); setSel(i); }}>
-              <span><small>#{i + 1} · {r.season}</small><b>{r.label}</b></span>
+              <span><small>#{i + 1} · {r.season}</small><b>{r.label}</b><AdviceTag advice={r.advice} /></span>
               <span className="pct">{Math.round(r.match)}%</span>
             </button>
           ))}
         </div>
-        <CropDetail crop={crop} isExtra={!!extra} />
+        <CropDetail crop={crop} isExtra={!!extra} onPlanB={explain} />
       </div>
 
       {data.others?.length > 0 && (
@@ -54,7 +56,7 @@ export default function Result({ data, onReset }) {
           <div className="alts">
             {data.others.map((o) => (
               <button key={o.crop} className="alt" onClick={() => explain(o.crop)}>
-                <span><b>{o.label}</b><br /><span className="muted small">{o.season}</span></span>
+                <span><b>{o.label}</b><br /><span className="muted small">{o.season}</span>{o.advice && <><br /><AdviceTag advice={o.advice} /></>}</span>
                 <span><div className="meter"><i style={{ width: `${o.match}%` }} /></div><span className="small muted">{o.concern}</span></span>
                 <span>{o.profit ? `${rs(o.profit.profitPerAcre)} / acre` : '—'}</span>
                 <span className="pct">{Math.round(o.match)}%</span>
@@ -64,7 +66,20 @@ export default function Result({ data, onReset }) {
         </div>
       )}
 
+      {data.comparison?.crops?.length > 0 && (
+        <div className="no-print">
+          <button className="switch" onClick={() => setCompare(!compare)} aria-expanded={compare}>
+            {compare ? t('compare_hide') : t('compare_show')}
+          </button>
+          {compare && <div style={{ marginTop: 14 }}><OutlookComparison c={data.comparison} /></div>}
+        </div>
+      )}
+
       <Planner id={data.id} />
+
+      <p className="advisory">
+        {t('advisory_note')} <a href="https://kvk.icar.gov.in/" target="_blank" rel="noreferrer">{t('find_kvk')} <ArrowUpRight size={13} /></a>
+      </p>
     </div>
   );
 }
@@ -77,7 +92,7 @@ function OutlookComparison({ c }) {
     // minWidth 0: as a grid item the panel would otherwise grow to the table's natural width
     // and push the whole result page past a phone screen instead of scrolling the table.
     <div className="panel" style={{ minWidth: 0 }}>
-      <div className="section-title"><h3>{t('cmp_title')}</h3><span className="muted small">{t('rain_pct').replace('{pct}', c.rainfallOutlook)}</span></div>
+      <div className="section-title"><h3>{t('cmp_title')}</h3>{c.mode === 'whatif' || (c.rainfallOutlook && c.rainfallOutlook !== 100) ? <span className="muted small">{t('rain_pct').replace('{pct}', c.rainfallOutlook)}</span> : null}</div>
       <div style={{ overflowX: 'auto' }}>
         <table className="plain">
           <thead><tr><th>{t('cmp_crop')}</th><th>{t('cmp_normal')}</th><th>{t('cmp_season')}</th><th>{t('cmp_change')}</th></tr></thead>
@@ -118,8 +133,10 @@ function Climate({ c, location, irrigation }) {
   );
 }
 
-function CropDetail({ crop, isExtra }) {
-  const { t } = useLang();
+function CropDetail({ crop, isExtra, onPlanB }) {
+  const { t, tf } = useLang();
+  const sc = crop.scenarios;
+  const forecastBasis = crop.basis?.status === 'applied' || crop.basis?.type === 'whatif';
   const [open, setOpen] = useState(false);
   const p = crop.profit;
   const advice = crop.soilAdvice;
@@ -136,7 +153,26 @@ function CropDetail({ crop, isExtra }) {
             </div>
             <Ring value={crop.match} size={110} />
           </div>
+          {crop.advice && <div className="hero-advice"><AdviceTag advice={crop.advice} detail /></div>}
           {crop.needsIrrigation && <div className="warn-box" style={{ marginTop: 20, color: 'var(--ink)' }}><Drop /> Needs irrigation here — rain alone is not enough.</div>}
+          {sc && (
+            <div className="scen">
+              <span className="scen-title">{t('sc_title')}{forecastBasis ? ` · ${t('basis_forecast')}` : ''}</span>
+              <div><small>{t('sc_drier')}</small><b>{Math.round(sc.dry)}%</b></div>
+              <div className="cur"><small>{t('sc_expected')}</small><b>{Math.round(crop.match)}%</b></div>
+              <div><small>{t('sc_wetter')}</small><b>{Math.round(sc.wet)}%</b></div>
+              {forecastBasis && <span className="scen-foot">{t('sc_normal')}: {Math.round(sc.normal)}%</span>}
+            </div>
+          )}
+          {crop.planB && (
+            <div className="planb">
+              <div>
+                <span className="scen-title">{t('planb_title')}</span>
+                <p>{tf('planb_text', { crop: crop.planB.label, n: Math.round(crop.planB.dryMatch) })}</p>
+              </div>
+              <button className="btn ghost sm no-print" onClick={() => onPlanB?.(crop.planB.crop)}>{tf('planb_open', { crop: crop.planB.label })} <Arrow size={16} /></button>
+            </div>
+          )}
           <div className="reasons">
             <div className="good"><h4>{t('why')}</h4><ul>{(crop.strengths.length ? crop.strengths : ['No strong advantages here.']).map((s, i) => <li key={i}><Check size={18} />{s}</li>)}</ul></div>
             <div className="bad"><h4>{t('watch')}</h4><ul>{(crop.concerns.length ? crop.concerns : ['Nothing major — conditions suit this crop.']).map((s, i) => <li key={i}><Warn size={18} />{s}</li>)}</ul></div>

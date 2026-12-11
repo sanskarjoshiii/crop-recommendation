@@ -53,7 +53,9 @@ export default function History() {
                 <div>
                   <b>{new Date(h.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b>
                   <div className="small muted">{h.location?.label?.split(',').slice(0, 2).join(',') || '—'} · {h.season === 'all' ? 'Any season' : h.season}
-                    {h.rainfallOutlook != null && h.rainfallOutlook !== 100 && <> · <span style={{ color: h.rainfallOutlook < 90 ? 'var(--amber)' : undefined }}>{t('rain_pct').replace('{pct}', h.rainfallOutlook)}</span></>}
+                    {h.rainfallOutlook != null && h.rainfallOutlook !== 100
+                      ? <> · <span style={{ color: h.rainfallOutlook < 90 ? 'var(--amber)' : undefined }}>{t('adv_mode')}: {t('rain_pct').replace('{pct}', h.rainfallOutlook)}</span></>
+                      : h.outlook?.status === 'applied' && <> · <span style={{ color: h.outlook.lean === 'dry' ? 'var(--amber)' : '#0369a1' }}>{t(h.outlook.lean === 'dry' ? 'hist_less' : 'hist_more')} ({h.outlook.pct}%)</span></>}
                   </div>
                 </div>
                 <div className="crops">

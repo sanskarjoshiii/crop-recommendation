@@ -311,6 +311,69 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .warn-box { display: flex; gap: 12px; align-items: flex-start; background: #fffbeb; border: 1px solid #fde68a; color: #78350f; border-radius: var(--radius); padding: 13px 16px; font-size: 14px; line-height: 1.5; }
 .warn-box svg { flex: none; color: #d97706; }
 
+/* ======================= Season outlook ======================= */
+.outlook { display: grid; grid-template-columns: auto 1fr auto; gap: 18px 22px; align-items: start; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--faint); border-radius: 20px; padding: 22px 26px; }
+.outlook.dry { border-left-color: #d97706; }
+.outlook.wet { border-left-color: #0284c7; }
+.ol-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: var(--surface); color: var(--muted); }
+.outlook.dry .ol-ic { background: #fef3c7; color: #b45309; }
+.outlook.wet .ol-ic { background: #e0f2fe; color: #0369a1; }
+.ol-eyebrow { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
+.ol-main h3 { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; margin-top: 4px; }
+.ol-main p { color: var(--ink-2); margin-top: 6px; line-height: 1.5; font-size: 15px; max-width: 640px; }
+.ol-main .ol-note { color: var(--muted); font-size: 14px; }
+.ol-chance { font-weight: 600; }
+.ol-agree { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; color: var(--ink-2); }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-2); }
+.outlook.dry .dots i.on { background: #d97706; }
+.outlook.wet .dots i.on { background: #0284c7; }
+.ol-meta { margin: 0; text-align: right; font-size: 13px; color: var(--muted); line-height: 1.65; min-width: 180px; }
+.ol-meta dt { font-weight: 600; color: var(--ink-2); }
+.ol-meta dd { margin: 0; }
+.ol-meta a { color: var(--green-600); text-decoration: none; }
+.ol-meta a:hover { text-decoration: underline; }
+.ol-meta .ol-caveat { margin-top: 6px; font-style: italic; }
+
+.adv { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; font-weight: 600; margin-top: 6px; color: var(--ink-2); }
+.tab .adv { display: flex; }
+.adv i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
+.adv em { flex-basis: 100%; padding-left: 14px; font-style: normal; font-weight: 400; color: inherit; opacity: 0.8; }
+.adv-safe { color: var(--green-600); }
+.adv-risky { color: #b91c1c; }
+.adv-needsRain { color: #b45309; }
+.adv-heavyRainRisk { color: #0369a1; }
+.tab.on .adv { color: #fff; }
+.tab.on .adv-safe i { background: var(--mint); }
+.tab.on .adv-risky i { background: #fca5a5; }
+.tab.on .adv-needsRain i { background: #fcd34d; }
+.tab.on .adv-heavyRainRisk i { background: #7dd3fc; }
+
+.hero-advice { margin-top: 18px; }
+.hero-advice .adv { font-size: 14px; color: #fff; align-items: flex-start; }
+.hero-advice .adv i { margin-top: 5px; }
+.hero-advice .adv-safe i { background: var(--mint); }
+.hero-advice .adv-risky i { background: #fca5a5; }
+.hero-advice .adv-needsRain i { background: #fcd34d; }
+.hero-advice .adv-heavyRainRisk i { background: #7dd3fc; }
+.hero-advice .adv em { color: rgba(255, 255, 255, 0.7); margin-top: 2px; }
+
+.scen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 22px; }
+.scen-title { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.scen > div { background: rgba(255, 255, 255, 0.07); border-radius: 12px; padding: 10px 14px; }
+.scen > div.cur { background: rgba(255, 255, 255, 0.16); }
+.scen small { display: block; font-size: 12px; color: rgba(255, 255, 255, 0.65); }
+.scen b { font-size: 20px; font-weight: 500; letter-spacing: -0.02em; }
+.scen-foot { grid-column: 1 / -1; font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+.planb { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 16px; padding: 14px 16px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; }
+.planb p { margin-top: 4px; font-size: 15px; line-height: 1.45; }
+.planb .btn.ghost { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.planb .btn.ghost:hover { border-color: #fff; }
+.advisory { font-size: 13px; color: var(--muted); line-height: 1.55; max-width: 760px; }
+.advisory a { color: var(--green-600); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.advisory a:hover { text-decoration: underline; }
+.advisor-box { border: 1px dashed var(--line); border-radius: 16px; padding: 16px 18px; background: var(--surface); }
+
 /* ======================= History & market ======================= */
 .hist { display: grid; grid-template-columns: 170px 1fr auto; gap: 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .hist:last-child { border-bottom: 0; }
@@ -362,6 +425,10 @@ table.plain td b { font-size: 16px; font-weight: 600; }
   .climate-strip { grid-template-columns: 1fr 1fr; }
   .rainbars { grid-column: 1 / -1; justify-self: start; }
   .alt, .hist { grid-template-columns: 1fr; }
+  .outlook { grid-template-columns: auto 1fr; padding: 18px; }
+  .ol-meta { grid-column: 1 / -1; text-align: left; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  .scen b { font-size: 17px; }
+  .scen > div { padding: 8px 10px; }
   .bar-end { margin-left: auto; }
   .page { padding-bottom: 100px; }
   .mobile-nav { display: flex; }
