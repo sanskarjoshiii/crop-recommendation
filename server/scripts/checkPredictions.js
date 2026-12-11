@@ -12,6 +12,7 @@ import { rankForSeason } from '../src/ml/seasonOutlook.js';
 import { summarise } from '../src/services/seasonalForecast.js';
 import { normaliseSoil } from '../src/services/soilScale.js';
 import { TYPICAL_PH } from '../src/data/cropRequirements.js';
+import { maharashtraRegion } from '../src/data/maharashtra.js';
 
 const CASES = [
   ['Guwahati, Assam',        26.18, 91.75, 'alluvial', false, ['rice', 'jute']],
@@ -40,14 +41,16 @@ let pass = 0;
 const climates = {};
 for (const [name, lat, lon, soilType, irrigated, expected] of CASES) {
   const climate = await getClimatology(lat, lon);
-  climates[name] = { climate, soilType };
+  // As the app does: Maharashtra farms get their region (nearest district HQ here).
+  const region = maharashtraRegion({ state: name.split(', ')[1], latitude: lat, longitude: lon });
+  climates[name] = { climate, soilType, region };
   const { soil } = normaliseSoil({});
   soil.ph = TYPICAL_PH[soilType];
-  const ranked = rankCrops({ climate, soil, irrigated, soilType, elevation: climate.elevation });
+  const ranked = rankCrops({ climate, soil, irrigated, soilType, elevation: climate.elevation, region });
   const top3 = ranked.slice(0, 3).map((r) => r.crop);
   const ok = top3.some((c) => expected.includes(c));
   if (ok) pass++;
-  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(24)} ${irrigated ? 'irrigated' : 'rainfed  '}  ` +
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(24)} ${irrigated ? 'irrigated' : 'rainfed  '}  ${region ? `[${region.name}] ` : ''}` +
     ranked.slice(0, 5).map((r) => `${r.crop} ${r.match}%`).join(', '));
   if (!ok) console.log(`        expected one of: ${expected.join(', ')}`);
 }
@@ -65,10 +68,10 @@ function check(label, ok, detail = '') {
   console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
 }
 const ctxFor = (name, irrigation, rainfallOutlook) => {
-  const { climate, soilType } = climates[name];
+  const { climate, soilType, region } = climates[name];
   const { soil } = normaliseSoil({});
   soil.ph = TYPICAL_PH[soilType];
-  const ctx = { climate, soil, irrigated: irrigation !== 'rainfed', irrigation, soilType, elevation: climate.elevation };
+  const ctx = { climate, soil, irrigated: irrigation !== 'rainfed', irrigation, soilType, elevation: climate.elevation, region };
   return rainfallOutlook == null ? ctx : { ...ctx, rainfallOutlook };
 };
 
@@ -173,5 +176,31 @@ check('every crop gets a plan B only when it can fail in a dry year',
 const weakYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(85, 0.5) });
 check('uncertain forecast leaves advice unchanged', JSON.stringify(weakYear.ranked.map((r) => r.match)) === JSON.stringify(plain.ranked.map((r) => r.match)), `card: ${weakYear.outlook.status}`);
 
-console.log(`\n  ${oPass}/${oTotal} rainfall outlook and forecast checks passed\n`);
+// ---------------------------------------------------------------------------------------
+// Maharashtra region (local-practice factor).
+console.log('\n  Maharashtra region checks\n');
+const reg = (p) => maharashtraRegion(p)?.key ?? null;
+check('district name places the farm — Latur, Dharashiv, Ahilyanagar, Gondia',
+  reg({ state: 'Maharashtra', district: 'Latur' }) === 'marathwada' && reg({ state: 'Maharashtra', district: 'Dharashiv' }) === 'marathwada'
+  && reg({ state: 'Maharashtra', district: 'Ahilyanagar District' }) === 'north' && reg({ state: 'Maharashtra', district: 'Gondia' }) === 'eastVidarbha');
+check('unknown district falls back to the nearest headquarters',
+  reg({ state: 'Maharashtra', district: 'Baramati', latitude: 18.15, longitude: 74.58 }) === 'western');
+check('other states get no region', reg({ state: 'Karnataka', latitude: 15.85, longitude: 74.50 }) === null
+  && reg({ state: 'Madhya Pradesh', district: 'Indore', latitude: 22.72, longitude: 75.86 }) === null);
+check('no state: placed only near a Maharashtra headquarters',
+  reg({ latitude: 19.15, longitude: 77.31 }) === 'marathwada' && reg({ latitude: 15.36, longitude: 75.12 }) === null);
+const indoreCtx = ctxFor('Indore, Madhya Pradesh', 'rainfed');
+check('no local factor outside Maharashtra', rankCrops(indoreCtx).every((r) => !r.factors.some((f) => f.key === 'local')));
+const latur = rankCrops(ctxFor('Latur, Maharashtra', 'rainfed'));
+check('local factor stays inside the exact log-sum',
+  latur.every((r) => r.factors.some((f) => f.key === 'local') && Math.abs(Math.exp(r.factors.reduce((x, f) => x + f.contribution, 0)) * 100 - r.match) < 0.06));
+const top5 = (name, irr) => rankCrops(ctxFor(name, irr)).slice(0, 5).map((r) => r.crop);
+check('Kolhapur (irrigated): sugarcane in the top 2', top5('Kolhapur, Maharashtra', 'borewell').slice(0, 2).includes('sugarcane'), top5('Kolhapur, Maharashtra', 'borewell').join(', '));
+check('Latur (rain-fed): soybean in the top 3', top5('Latur, Maharashtra', 'rainfed').slice(0, 3).includes('soybean'), top5('Latur, Maharashtra', 'rainfed').join(', '));
+check('Ratnagiri (rain-fed): rice and a Konkan orchard crop in the top 3',
+  top5('Ratnagiri, Maharashtra', 'rainfed').slice(0, 3).includes('rice') && top5('Ratnagiri, Maharashtra', 'rainfed').slice(0, 3).some((c) => ['mango', 'cashew', 'coconut'].includes(c)),
+  top5('Ratnagiri, Maharashtra', 'rainfed').join(', '));
+check('Nagpur (rain-fed): no rabi jowar in the top 3 (not a Vidarbha crop)', !top5('Nagpur, Maharashtra', 'rainfed').slice(0, 3).includes('jowar'), top5('Nagpur, Maharashtra', 'rainfed').join(', '));
+
+console.log(`\n  ${oPass}/${oTotal} rainfall outlook, forecast and region checks passed\n`);
 process.exit(pass === CASES.length && oPass === oTotal ? 0 : 1);

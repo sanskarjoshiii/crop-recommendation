@@ -14,6 +14,7 @@ import { buildSoilAdvice } from '../services/soilAdvice.js';
 import { normaliseSoil } from '../services/soilScale.js';
 import { getPrices, estimateProfit, REFERENCE_PRICES } from '../services/market.js';
 import { metaFor, CROP_META, CROP_KEYS } from '../data/cropMeta.js';
+import { maharashtraRegion } from '../data/maharashtra.js';
 
 const router = express.Router();
 const SEASONS = ['all', 'kharif', 'rabi', 'zaid', 'orchard'];
@@ -51,6 +52,8 @@ async function buildContext(profile, body = {}) {
     soilType: profile.soilType,
     elevation: profile.elevation ?? climate.elevation,
     state: profile.state,
+    // Maharashtra farms get the local-practice factor; null elsewhere (no factor at all).
+    region: maharashtraRegion(profile),
     farmSize: profile.farmSize || 1,
   };
 }
@@ -162,6 +165,8 @@ function shape(r) {
     soilKnown: r.context?.soilKnown,
     irrigation: r.context?.irrigation,
     location: r.location,
+    // Maharashtra agro-region the advice used (local-practice factor); null elsewhere.
+    region: r.context?.region ? { name: r.context.region.name, how: r.context.region.how } : null,
     climate: { ...r.weather, months: r.context?.months, elevation: r.context?.elevation },
     recommendations: r.recommendations,
     others: r.others,

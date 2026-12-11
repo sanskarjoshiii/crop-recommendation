@@ -1,4 +1,5 @@
 import { REQUIREMENTS, SEASON_OF, SOWING, inSeasonOf } from '../data/cropRequirements.js';
+import { localStanding } from '../data/maharashtra.js';
 import { metaFor } from '../data/cropMeta.js';
 import { getModel } from './model.js';
 
@@ -6,7 +7,7 @@ import { getModel } from './model.js';
  * Crop suitability engine — explainable by construction.
  *
  * Each crop gets a score in [0,1] for every factor (temperature, water, cold, humidity,
- * altitude, pH, soil type, N, P, K). The overall match is a weighted geometric mean:
+ * altitude, pH, soil type, local practice in Maharashtra, N, P, K). The overall match is a weighted geometric mean:
  *
  *     log(match) = Σᵢ wᵢ · log(sᵢ)
  *
@@ -55,7 +56,7 @@ export function irrigationCredit(irrigation, outlook = RAINFALL_OUTLOOK.normal) 
   return Math.max(keep, 1 - (1 - keep) * depth);
 }
 
-const W ={ temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, N: 0.15, P: 0.15, K: 0.15 };
+const W ={ temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, local: 0.5, N: 0.15, P: 0.15, K: 0.15 };
 const FLOOR = 0.03;
 
 /** Trapezoid membership: 0 at a / d, 1 between b and c. null bounds mean "no limit". */
@@ -193,6 +194,20 @@ export function scoreCrop(crop, ctx) {
     const sS = req.soils.good.includes(soilType) ? 1 : req.soils.poor.includes(soilType) ? 0.5 : 0.8;
     add('soilType', 'Soil type', sS, cap(soilType), req.soils.good.map(cap).join(', '),
       sS === 1 ? `${cap(soilType)} soil is well suited.` : sS === 0.5 ? `${cap(soilType)} soil is poorly suited.` : `${cap(soilType)} soil is acceptable.`);
+  }
+
+  // Local practice — Maharashtra farms only (ctx.region from data/maharashtra.js). Climate and
+  // soil rate many Deccan crops almost equally; what farmers in the region actually grow
+  // (markets, factories, seed, know-how) separates them. Other states get no such factor.
+  const standing = ctx.region ? localStanding(ctx.region.key, crop) : null;
+  if (standing) {
+    const where = ctx.region.name;
+    const sL = { major: 1, grown: 0.9, other: 0.6 }[standing];
+    add('local', 'Grown locally', sL,
+      { major: 'Main crop', grown: 'Grown here', other: 'Rare here' }[standing], `a crop of ${where}`,
+      standing === 'major' ? `One of the main crops of ${where} — markets, seed and advice are close at hand.`
+        : standing === 'grown' ? `Grown in ${where}, on a smaller area than the main crops.`
+        : `Few farmers in ${where} grow it — check for buyers and seed before you sow.`);
   }
 
   // N / P / K vs the crop's profile in the dataset (Naive Bayes class statistics). Crops the

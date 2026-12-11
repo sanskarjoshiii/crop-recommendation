@@ -26,7 +26,7 @@ export default function Result({ data, onReset }) {
 
   return (
     <div className="stack">
-      <Climate c={data.climate} location={data.location} irrigation={data.irrigation} />
+      <Climate c={data.climate} location={data.location} irrigation={data.irrigation} region={data.region} />
       <SeasonOutlook o={outlook} />
       {data.warnings?.map((w, i) => <div className="warn-box" key={i}><Warn /> {w}</div>)}
 
@@ -114,7 +114,7 @@ function OutlookComparison({ c }) {
   );
 }
 
-function Climate({ c, location, irrigation }) {
+function Climate({ c, location, irrigation, region }) {
   if (!c) return null;
   const max = Math.max(...(c.months ?? []).map((m) => m.rain), 1);
   return (
@@ -122,7 +122,7 @@ function Climate({ c, location, irrigation }) {
       <div><div className="k"><Drop size={14} /> Rain / year</div><div className="v">{Math.round(c.rainfall)} mm</div></div>
       <div><div className="k"><Sun size={14} /> Avg temp</div><div className="v">{c.temperature} °C</div></div>
       <div><div className="k"><Cloud size={14} /> Humidity</div><div className="v">{c.humidity}%</div></div>
-      <div><div className="k"><Mountain size={14} /> {location?.label?.split(',')[0] || 'Farm'}</div><div className="v">{c.elevation != null ? `${Math.round(c.elevation)} m` : '—'} · {irrigation === 'rainfed' ? 'Rainfed' : 'Irrigated'}</div></div>
+      <div><div className="k"><Mountain size={14} /> {location?.label?.split(',')[0] || 'Farm'}{region && <> · {region.name}</>}</div><div className="v">{c.elevation != null ? `${Math.round(c.elevation)} m` : '—'} · {irrigation === 'rainfed' ? 'Rainfed' : 'Irrigated'}</div></div>
       {c.months && (
         <div className="rainbars" title="Average monthly rainfall, last 3 years">
           {c.months.map((m, i) => <div key={i} style={{ height: `${(m.rain / max) * 100}%` }}><span>{MONTHS[i]}</span></div>)}

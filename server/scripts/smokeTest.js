@@ -126,6 +126,8 @@ check('climate derived for the farm', pred.data?.climate?.months?.length === 12,
 check('top crop named with match %', !!topRec?.crop && topRec.match > 0, `${topRec?.label} ${topRec?.match}%`);
 check('real-world fit for Baramati (black soil, borewell)',
   ['jowar', 'sugarcane', 'soybean', 'onion', 'cotton', 'pigeonpeas', 'pomegranate', 'chickpea', 'mothbeans', 'blackgram', 'maize', 'banana', 'grapes', 'orange'].includes(topRec?.crop));
+check('Maharashtra farm gets its agro-region and the local factor', pred.data?.region?.name === 'Western Maharashtra' && topRec?.factors?.some((f) => f.key === 'local'),
+  `${pred.data?.region?.name} · ${topRec?.factors?.find((f) => f.key === 'local')?.note}`);
 check('every factor explained in plain words', topRec?.factors?.every((f) => f.note));
 const sum = topRec?.factors?.reduce((a, f) => a + f.contribution, 0);
 check('factor contributions sum exactly to the match', Math.abs(Math.exp(sum) * 100 - topRec?.match) < 0.1, `exp(Σ) = ${(Math.exp(sum) * 100).toFixed(1)}%`);
