@@ -231,7 +231,8 @@ export function scoreCrop(crop, ctx) {
       logMatch: Math.round(logMatch * 10000) / 10000,
       exact: Math.abs(factors.reduce((a, f) => a + f.contribution, 0) - logMatch) < 1e-9,
     },
-    strengths: factors.filter((f) => f.status === 'good' && f.weight >= 0.4).map((f) => f.note).slice(0, 3),
+    // Notes switch to their positive wording at 0.85; only those read as strengths.
+    strengths: factors.filter((f) => f.score >= 0.85 && f.weight >= 0.4).map((f) => f.note).slice(0, 3),
     concerns: factors.filter((f) => f.status !== 'good').sort((a, b) => a.contribution - b.contribution).map((f) => f.note).slice(0, 3),
     meta: { key: crop, ...meta },
   };
