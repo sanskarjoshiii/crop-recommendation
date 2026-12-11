@@ -118,6 +118,8 @@ router.post('/', requireAuth, async (req, res, next) => {
       soil: ctx.soil,
       levels: ctx.levels,
       season,
+      rainfallOutlook: ctx.rainfallOutlook,
+      comparison,
       location: { latitude: profile.latitude, longitude: profile.longitude, label: profile.locationLabel },
       weather: {
         temperature: climate.meanTemp, humidity: climate.meanHumidity, rainfall: climate.annualRain,
@@ -129,7 +131,7 @@ router.post('/', requireAuth, async (req, res, next) => {
       warnings,
     });
 
-    res.json({ ...shape(record), rainfallOutlook: ctx.rainfallOutlook, comparison });
+    res.json(shape(record));
   } catch (err) {
     next(err);
   }
@@ -145,6 +147,8 @@ function shape(r) {
     id: r._id,
     createdAt: r.createdAt,
     season: r.season,
+    rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
+    comparison: r.comparison ?? null,
     soil: r.soil,
     levels: r.levels,
     soilKnown: r.context?.soilKnown,
@@ -172,6 +176,7 @@ router.get('/history', requireAuth, async (req, res, next) => {
         id: r._id,
         createdAt: r.createdAt,
         season: r.season ?? 'all',
+        rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
         soil: r.soil,
         location: r.location,
         top: (r.recommendations ?? []).map((x) => ({

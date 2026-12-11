@@ -9,6 +9,10 @@ const predictionSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     season: { type: String, default: 'all' },
+    // Expected seasonal rainfall, % of normal. Plans saved before this existed have no
+    // value and are read back as 100 (they were scored on a normal year).
+    rainfallOutlook: { type: Number, default: undefined },
+    comparison: mongoose.Schema.Types.Mixed, // normal year vs outlook: rank + match per crop
     soil: { N: Number, P: Number, K: Number, ph: Number },
     levels: { N: String, P: String, K: String },
     location: { latitude: Number, longitude: Number, label: String },

@@ -52,7 +52,9 @@ export default function History() {
               <div className="hist" key={h.id}>
                 <div>
                   <b>{new Date(h.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b>
-                  <div className="small muted">{h.location?.label?.split(',').slice(0, 2).join(',') || '—'} · {h.season === 'all' ? 'Any season' : h.season}</div>
+                  <div className="small muted">{h.location?.label?.split(',').slice(0, 2).join(',') || '—'} · {h.season === 'all' ? 'Any season' : h.season}
+                    {h.rainfallOutlook != null && h.rainfallOutlook !== 100 && <> · <span style={{ color: h.rainfallOutlook < 90 ? 'var(--amber)' : undefined }}>{t('rain_pct').replace('{pct}', h.rainfallOutlook)}</span></>}
+                  </div>
                 </div>
                 <div className="crops">
                   {h.top.map((c, i) => <span key={c.crop} className={`pill ${i === 0 ? 'first' : ''}`}>{c.label} {Math.round(c.match)}%</span>)}
