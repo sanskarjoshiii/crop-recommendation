@@ -1,5 +1,11 @@
 /**
- * Seasonal rainfall forecast — ECMWF SEAS5 via Open-Meteo (free, no API key).
+ * Seasonal rainfall forecast.
+ *
+ * 1. Copernicus C3S multi-system forecast, when the monthly job (forecast/fetch_c3s.py,
+ *    `npm run forecast`) has written .cache/c3s-forecast.json. It holds each ensemble
+ *    member's monthly rain ANOMALY against its own system's hindcast climate; we add the
+ *    farm's ERA5 normal, so  run = normal + anomaly  and every system counts equally.
+ * 2. Otherwise ECMWF SEAS5 via Open-Meteo (free, no API key), described below.
  *
  * WHY NOT RAW TOTALS: a seasonal model has its own climate, wetter or drier than reality at
  * any grid point. Comparing its raw rain with our ERA5 normals reports that bias as a
@@ -22,6 +28,8 @@ import { fileURLToPath } from 'node:url';
 
 const URL_BASE = 'https://seasonal-api.open-meteo.com/v1/seasonal';
 const DISK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../.cache');
+export const C3S_FILE = path.join(DISK_DIR, 'c3s-forecast.json');
+const C3S_MAX_AGE_DAYS = 45; // a run older than this (job not run for a month) is not used
 const TTL_MS = 12 * 3600 * 1000;
 const memo = new Map();
 
@@ -58,11 +66,65 @@ export function latestRunDate(now = new Date()) {
   return { issued: d.toISOString().slice(0, 10), nextUpdate: next.toISOString().slice(0, 10) };
 }
 
+let c3s = { mtime: 0, data: null };
+
+/** The C3S file, re-read only when the monthly job has replaced it. */
+function loadC3S() {
+  try {
+    const { mtimeMs } = fs.statSync(C3S_FILE);
+    if (mtimeMs !== c3s.mtime) c3s = { mtime: mtimeMs, data: JSON.parse(fs.readFileSync(C3S_FILE, 'utf8')) };
+  } catch {
+    c3s = { mtime: 0, data: null };
+  }
+  return c3s.data;
+}
+
 /**
- * Per-month forecast for a point.
+ * C3S forecast for a point, on the farm's own ERA5 normals (climate.months[].rain).
+ * Null when there is no file, it is stale, the point is off the grid or at sea.
+ */
+export function c3sForecast(latitude, longitude, climate, now = new Date(), data = loadC3S()) {
+  if (!data || !climate?.months) return null;
+  const ageDays = (now - new Date(data.issued)) / 86400000;
+  if (!(ageDays <= C3S_MAX_AGE_DAYS)) return null;
+  const g = data.grid;
+  const i = Math.round((latitude - g.lat0) / g.dlat);
+  const j = Math.round((longitude - g.lon0) / g.dlon);
+  const cell = data.cells?.[i]?.[j];
+  if (!cell) return null;
+
+  const thisYm = now.toISOString().slice(0, 7);
+  const months = [];
+  data.months.forEach((m, k) => {
+    if (m.ym < thisYm || !cell[k]) return; // months already over
+    const normal = climate.months[m.month - 1].rain;
+    const runs = cell[k].map((a) => round1(Math.max(0, normal + a)));
+    const mean = runs.reduce((a, b) => a + b, 0) / runs.length;
+    months.push({ ym: m.ym, month: m.month, mean: round1(mean), normal: round1(normal), runs });
+  });
+  if (!months.length) return null;
+  return {
+    months,
+    runCount: months[0].runs.length,
+    models: data.systems.length,
+    source: `${data.source} (${data.systems.map((x) => x.centre.toUpperCase().replace('_', '-')).join(', ')})`,
+    issued: data.issued,
+    nextUpdate: data.nextUpdate,
+  };
+}
+
+/**
+ * Per-month forecast for a point: C3S when the monthly job has run, else SEAS5 via Open-Meteo.
+ * @param climate  the farm's ERA5 normals (needed for C3S; without it, Open-Meteo is used)
  * @returns { months: [{ ym:'2027-03', month:3, mean, normal, runs:number[] }], ...meta }
  */
-export async function getSeasonalForecast(latitude, longitude) {
+export async function getSeasonalForecast(latitude, longitude, climate = null) {
+  const fromC3S = c3sForecast(latitude, longitude, climate);
+  if (fromC3S) return fromC3S;
+  return openMeteoForecast(latitude, longitude);
+}
+
+async function openMeteoForecast(latitude, longitude) {
   const key = `seas5:${latitude.toFixed(2)},${longitude.toFixed(2)}`;
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
@@ -108,7 +170,6 @@ export async function getSeasonalForecast(latitude, longitude) {
     months,
     runCount: runKeys.length,
     source: 'ECMWF SEAS5 seasonal forecast (via Open-Meteo)',
-    sourceType: 'model',
     ...latestRunDate(),
   };
   const entry = { at: Date.now(), value };
@@ -147,7 +208,7 @@ export function summarise(forecast, wanted) {
   return { ...base, ...classify(pct, agreeLess, agreeMore), decisive: true };
 }
 
-/** Shared by the model forecast and the official (IMD) outlooks entered by an admin. */
+/** Lean and strength from % of normal and how many runs agree. */
 export function classify(pct, agreeLess, agreeMore) {
   const R = FORECAST_RULES;
   let lean = null;

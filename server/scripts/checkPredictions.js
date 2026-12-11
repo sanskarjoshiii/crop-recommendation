@@ -9,7 +9,7 @@ import { initModel } from '../src/ml/model.js';
 import { getClimatology } from '../src/services/weather.js';
 import { rankCrops, compareOutlook } from '../src/ml/suitability.js';
 import { rankForSeason, groupForFarmer } from '../src/ml/seasonOutlook.js';
-import { summarise } from '../src/services/seasonalForecast.js';
+import { summarise, c3sForecast } from '../src/services/seasonalForecast.js';
 import { normaliseSoil } from '../src/services/soilScale.js';
 import { TYPICAL_PH } from '../src/data/cropRequirements.js';
 import { maharashtraRegion, REGIONS } from '../src/data/maharashtra.js';
@@ -182,6 +182,37 @@ check('dry year, Nagpur: rice (a main local crop) is listed as risky with the fo
   g.risky.map((r) => `${r.crop} (${r.reason.kind})`).join(', '));
 const weakYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(85, 0.5) });
 check('uncertain forecast leaves advice unchanged', JSON.stringify(weakYear.ranked.map((r) => r.match)) === JSON.stringify(plain.ranked.map((r) => r.match)), `card: ${weakYear.outlook.status}`);
+
+// ---------------------------------------------------------------------------------------
+// Copernicus C3S file (written by forecast/fetch_c3s.py): anomaly + the farm's ERA5 normal.
+console.log('\n  C3S forecast reader checks\n');
+const nagClimate = climates['Nagpur, Maharashtra'].climate;
+const c3sData = {
+  source: 'Copernicus C3S multi-system seasonal forecast', issued: '2027-06-13', nextUpdate: '2027-07-13',
+  systems: [{ centre: 'ecmwf', system: '51', members: 3 }, { centre: 'meteo_france', system: '9', members: 3 }],
+  grid: { lat0: 38, lon0: 68, dlat: -1, dlon: 1, nlat: 33, nlon: 31 },
+  months: [5, 6, 7, 8, 9, 10].map((m) => ({ ym: `2027-${String(m).padStart(2, '0')}`, month: m })),
+  cells: Array.from({ length: 33 }, () => Array(31).fill(null)),
+};
+// Nagpur (21.15 N, 79.09 E) -> row 17, col 11. Every run 35% below normal, except one.
+c3sData.cells[17][11] = c3sData.months.map((m) => {
+  const n = nagClimate.months[m.month - 1].rain;
+  return [-0.35, -0.3, -0.4, -0.35, -0.3, 0.05].map((k) => Math.round(n * k));
+});
+const june = new Date('2027-06-20T00:00:00Z');
+const fc = c3sForecast(21.15, 79.09, nagClimate, june, c3sData);
+check('C3S: runs are the farm normal plus each anomaly; past months dropped',
+  fc && fc.months[0].ym === '2027-06' && fc.months.every((m) => m.normal === Math.round(nagClimate.months[m.month - 1].rain * 10) / 10)
+  && fc.runCount === 6 && fc.models === 2,
+  fc ? `${fc.months.length} months from ${fc.months[0].ym}, ${fc.runCount} runs, ${fc.models} systems` : 'none');
+const fcSum = fc && summarise(fc, [6, 7, 8, 9]);
+check('C3S: a clear dry signal reads as likely less rain', fcSum?.lean === 'dry' && fcSum.strength === 'likely',
+  fcSum ? `${fcSum.pct}% of normal, ${Math.round(fcSum.agreeLess * 100)}% of runs drier` : '');
+check('C3S: stale file, sea cell or off-grid point is not used',
+  c3sForecast(21.15, 79.09, nagClimate, new Date('2027-09-01T00:00:00Z'), c3sData) === null
+  && c3sForecast(20.15, 79.09, nagClimate, june, c3sData) === null && c3sForecast(51.5, 0, nagClimate, june, c3sData) === null);
+check('C3S: plugs into the season ranking (models named on the card)',
+  rankForSeason(nagpur, { season: 'kharif', forecast: fc }).outlook.models === 2);
 
 // ---------------------------------------------------------------------------------------
 // Maharashtra region (local-practice factor).
