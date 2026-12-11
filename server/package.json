@@ -14,7 +14,8 @@
     "check:predict": "node scripts/checkPredictions.js",
     "smoke": "node scripts/smokeTest.js",
     "samples": "node scripts/sampleData.js",
-    "check:admin": "node scripts/checkAdmin.js"
+    "check:admin": "node scripts/checkAdmin.js",
+    "alerts": "node scripts/sendAlerts.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

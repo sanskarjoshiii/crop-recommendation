@@ -195,6 +195,20 @@ check('history shows the rainfall scenario', history.data?.history?.find((h) => 
 const del = await call(`/predict/${noTest.data.id}`, { method: 'DELETE' });
 check('history entry can be deleted', del.ok);
 
+// Rain alerts: opt-in needs a real Indian mobile and an explicit yes; withdrawing erases the number.
+const alertsBad = await Promise.all([
+  call('/auth/alerts', { method: 'PUT', body: { channel: 'sms', phone: '12345', consent: true } }),
+  call('/auth/alerts', { method: 'PUT', body: { channel: 'sms', phone: '9876543210' } }),
+  call('/auth/alerts', { method: 'PUT', body: { channel: 'pigeon', phone: '9876543210', consent: true } }),
+]);
+check('alert opt-in without a valid number, consent or channel is refused', alertsBad.every((r) => r.status === 400), alertsBad.map((r) => r.data?.error).join(' | '));
+const optIn = await call('/auth/alerts', { method: 'PUT', body: { channel: 'whatsapp', phone: '+91 98765 43210', lang: 'mr', consent: true } });
+check('farmer can opt in to rain alerts', optIn.ok && optIn.data.alerts.phone === '+919876543210' && !!optIn.data.alerts.consentAt);
+const optOut = await call('/auth/alerts', { method: 'DELETE' });
+check('withdrawing consent stops alerts and erases the number', optOut.ok && optOut.data.alerts.channel === null && optOut.data.alerts.phone === '' && !!optOut.data.alerts.withdrawnAt);
+const wrongPw = await call('/auth/me', { method: 'DELETE', body: { password: 'not-the-password' } });
+check('account deletion needs the password (and keeps the session)', wrongPw.status === 403 && (await call('/auth/me')).ok);
+
 console.log(`\n  ${passed} passed, ${failed} failed\n`);
 if (!failed) {
   console.log(`  Demo account ready — sign in with ${DEMO.email} / ${DEMO.password}`);

@@ -6,6 +6,8 @@ import Prediction from '../models/Prediction.js';
 import Profile from '../models/Profile.js';
 import ContingencyPlan, { TRIGGERS, PLAN_SEASONS } from '../models/ContingencyPlan.js';
 import { STATES } from '../data/regions.js';
+import { alertText, sendAlert, providerName } from '../services/notify.js';
+import { classify } from '../services/seasonalForecast.js';
 import { metaFor } from '../data/cropMeta.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { REGIONS } from '../data/regions.js';
@@ -111,6 +113,34 @@ router.delete('/outlooks/:id', async (req, res, next) => {
     const doc = await SeasonOutlook.findByIdAndDelete(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Outlook not found' });
     res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/**
+ * Alert farmers who opted in about an official outlook: every farm in its state, or every
+ * farm for an all-India outlook. Each farmer gets it once, however often this is pressed.
+ */
+router.post('/outlooks/:id/alert', async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Outlook not found' });
+    const o = await SeasonOutlook.findById(req.params.id).lean();
+    if (!o) return res.status(404).json({ error: 'Outlook not found' });
+    if (!o.active || new Date(o.validUntil) < new Date()) return bad(res, 'Only an outlook in force can be sent');
+
+    const users = await User.find({ 'alerts.channel': { $in: ['sms', 'whatsapp'] } });
+    const profiles = await Profile.find({ user: { $in: users.map((u) => u._id) } }).select('user state').lean();
+    const stateOf = Object.fromEntries(profiles.map((p) => [String(p.user), p.state]));
+    // Same rule the crop plan uses, so the alert never says something the plan does not.
+    const { lean } = classify(o.expectedPct, o.chanceLess / 100, o.chanceMore / 100);
+
+    const counts = { sent: 0, logged: 0, skipped: 0, failed: 0 };
+    for (const u of users) {
+      const state = stateOf[String(u._id)];
+      if (!state || (o.region !== 'India' && o.region !== state)) continue;
+      const body = alertText({ lang: u.alerts.lang, lean, pct: o.expectedPct, months: o.months, place: o.region === 'India' ? state : o.region, source: o.source });
+      counts[await sendAlert(u, `outlook:${o._id}`, body)]++;
+    }
+    res.json({ provider: providerName(), ...counts });
   } catch (err) { next(err); }
 });
 

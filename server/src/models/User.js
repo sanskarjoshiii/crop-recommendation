@@ -17,6 +17,16 @@ const userSchema = new mongoose.Schema(
     // admin: also publishes official outlooks and district plans. Bootstrap admins with
     // ADMIN_EMAILS (comma-separated) in server/.env; they can then promote others.
     role: { type: String, enum: ['farmer', 'advisor', 'admin'], default: 'farmer' },
+    // Rain alerts. Off until the farmer opts in; consent is recorded with the notice version
+    // they agreed to, and withdrawing clears the number kept for alerts.
+    alerts: {
+      channel: { type: String, enum: ['sms', 'whatsapp', null], default: null },
+      phone: { type: String, trim: true, default: '' }, // +91XXXXXXXXXX
+      lang: { type: String, enum: ['en', 'hi', 'mr'], default: 'en' },
+      consentAt: { type: Date, default: null },
+      noticeVersion: { type: String, default: '' },
+      withdrawnAt: { type: Date, default: null },
+    },
     // `select: false` keeps the hash out of every query result by default.
     passwordHash: { type: String, required: true, select: false },
   },

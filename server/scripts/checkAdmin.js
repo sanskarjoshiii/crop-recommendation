@@ -14,6 +14,7 @@ import Profile from '../src/models/Profile.js';
 import Prediction from '../src/models/Prediction.js';
 import SeasonOutlook from '../src/models/SeasonOutlook.js';
 import ContingencyPlan from '../src/models/ContingencyPlan.js';
+import AlertLog from '../src/models/AlertLog.js';
 
 const BASE = process.env.BASE || 'http://localhost:5000/api';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/crop_recommend';
@@ -140,6 +141,16 @@ try {
   const mine = summary.data?.recent?.find((n) => n.note === 'Check note');
   check('notes show district and state only', mine && !/Baramati/.test(mine.place), mine?.place);
 
+  // Rain alert for the outlook, to the opted-in Maharashtra farmer only, once.
+  await call(tokens.farmer, '/auth/alerts', { method: 'PUT', body: { channel: 'sms', phone: '9876500000', lang: 'hi', consent: true } });
+  const sent = await call(tokens.admin, `/admin/outlooks/${oid}/alert`, { method: 'POST' });
+  check('outlook alert goes to the opted-in farmer', sent.ok && sent.data.sent + sent.data.logged >= 1 && !sent.data.failed, sent.data ? `provider ${sent.data.provider}: ${sent.data.sent} sent, ${sent.data.logged} logged` : '');
+  const log = await AlertLog.findOne({ user: ids.farmer, key: `outlook:${oid}` }).lean();
+  check('alert is in the farmer\'s language and says less rain', /सामान्य से कम बारिश/.test(log?.message ?? ''), log?.message?.slice(0, 80));
+  const again = await call(tokens.admin, `/admin/outlooks/${oid}/alert`, { method: 'POST' });
+  check('pressing send again does not repeat the alert', again.ok && again.data.skipped >= 1 && !again.data.sent && !again.data.logged);
+  check('farmer cannot send alerts', (await call(tokens.farmer, `/admin/outlooks/${oid}/alert`, { method: 'POST' })).status === 403);
+
   const edited = await call(tokens.admin, `/admin/outlooks/${oid}`, { method: 'PUT', body: { ...valid, active: false } });
   check('admin can withdraw an outlook', edited.ok && edited.data?.outlook?.active === false);
   const after = await call(tokens.farmer, '/predict', { method: 'POST', body: { soil: {}, season: 'kharif' } });
@@ -159,6 +170,12 @@ try {
   check('advisor still cannot open the admin console', (await call(tokens.farmer, '/admin/outlooks')).status === 403);
   check('unknown role is rejected', (await call(tokens.admin, `/admin/users/${ids.farmer}/role`, { method: 'PATCH', body: { role: 'owner' } })).status === 400);
   check('admin cannot demote themselves', (await call(tokens.admin, `/admin/users/${ids.admin}/role`, { method: 'PATCH', body: { role: 'farmer' } })).status === 400);
+
+  // Account deletion removes everything stored for the farmer.
+  const gone = await call(tokens.farmer, '/auth/me', { method: 'DELETE', body: { password } });
+  const left = await Promise.all([User.countDocuments({ _id: ids.farmer }), Profile.countDocuments({ user: ids.farmer }), Prediction.countDocuments({ user: ids.farmer }), AlertLog.countDocuments({ user: ids.farmer })]);
+  check('deleting an account removes the user, farm, plans and alert log', gone.ok && left.every((n) => n === 0), `left: ${left.join('/')}`);
+  check('a deleted account cannot sign in', (await call(null, '/auth/login', { method: 'POST', body: { email: accounts.farmer.email, password } })).status === 401);
 } finally {
   const userIds = Object.values(ids).filter(Boolean);
   await Promise.all([
@@ -166,6 +183,7 @@ try {
     Profile.deleteMany({ user: { $in: userIds } }),
     SeasonOutlook.deleteMany({ createdBy: { $in: userIds } }),
     ContingencyPlan.deleteMany({ createdBy: { $in: userIds } }),
+    AlertLog.deleteMany({ user: { $in: userIds } }),
     User.deleteMany({ _id: { $in: userIds } }),
   ]);
   await mongoose.disconnect();
