@@ -43,6 +43,7 @@ export default function Admin() {
       </div></div>
       <div className="wrap lift stack">
         <Outlooks />
+        <DistrictPlans />
         <HarvestReports />
         <Staff me={user} />
       </div>
@@ -229,6 +230,157 @@ function Outlooks() {
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const WHEN = { dry: 'Less or late rain', wet: 'Too much rain', any: 'Always' };
+const SEASON = { all: 'Any season', kharif: 'Kharif', rabi: 'Rabi', zaid: 'Zaid' };
+const blankPlan = () => ({ state: 'Maharashtra', district: '', season: 'kharif', trigger: 'dry', advice: { en: '', hi: '', mr: '' }, source: 'District Agriculture Contingency Plan (ICAR-CRIDA)', sourceUrl: '', active: true });
+
+function DistrictPlans() {
+  const [list, setList] = useState(null);
+  const [states, setStates] = useState([]);
+  const [districts, setDistricts] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(blankPlan);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = () => api.admin.plans().then((d) => setList(d.plans)).catch((e) => setError(e.message));
+  useEffect(() => { load(); api.admin.meta().then((d) => setStates(d.states)).catch(() => {}); }, []);
+  useEffect(() => { if (editing) api.admin.districts(form.state).then((d) => setDistricts(d.districts)).catch(() => setDistricts([])); }, [editing, form.state]);
+
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const setAdvice = (l, v) => setForm((f) => ({ ...f, advice: { ...f.advice, [l]: v } }));
+  const open = (pl) => {
+    setError(''); setNote('');
+    if (!pl) { setForm(blankPlan()); setEditing('new'); return; }
+    setForm({ ...pl, advice: { en: '', hi: '', mr: '', ...pl.advice }, sourceUrl: pl.sourceUrl ?? '' });
+    setEditing(pl._id);
+  };
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      if (editing === 'new') await api.admin.createPlan(form); else await api.admin.updatePlan(editing, form);
+      setNote(editing === 'new' ? 'Plan added. Farms in this district will see it.' : 'Plan updated.');
+      setEditing(null); load();
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+  const toggle = async (pl) => {
+    setError(''); setNote('');
+    try { await api.admin.updatePlan(pl._id, { ...pl, active: !pl.active }); setNote(pl.active ? 'Plan withdrawn.' : 'Plan restored.'); load(); } catch (err) { setError(err.message); }
+  };
+  const remove = async (pl) => {
+    if (!window.confirm(`Delete this advice for ${pl.district}? This cannot be undone.`)) return;
+    try { await api.admin.deletePlan(pl._id); setNote('Plan deleted.'); load(); } catch (err) { setError(err.message); }
+  };
+  const known = districts.some((d) => d.toLowerCase() === form.district.trim().toLowerCase());
+
+  return (
+    <div className="panel">
+      <div className="admin-head">
+        <div>
+          <span className="q">District contingency plans</span>
+          <p className="muted small">Advice from the official district plan for a bad season. Farms in the district see the advice that matches their rain outlook first.</p>
+        </div>
+        {!editing && <button className="btn dark sm" onClick={() => open(null)}>Add advice</button>}
+      </div>
+      {note && <div className="ok" style={{ marginTop: 16 }}>{note}</div>}
+      {error && !editing && <div className="err" style={{ marginTop: 16 }}>{error}</div>}
+
+      {editing && (
+        <form className="admin-form" onSubmit={save}>
+          <div className="admin-grid">
+            <div className="field">
+              <label htmlFor="cp-state">State</label>
+              <select id="cp-state" className="input" value={form.state} onChange={(e) => set('state', e.target.value)}>
+                {states.map((st) => <option key={st}>{st}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="cp-district">District</label>
+              <input id="cp-district" className="input" list="cp-districts" value={form.district} onChange={(e) => set('district', e.target.value)} />
+              <datalist id="cp-districts">{districts.map((d) => <option key={d} value={d} />)}</datalist>
+              <small className="muted">{form.district.trim() && !known
+                ? 'No registered farm uses this spelling yet. Check it matches the district on farmers\' profiles.'
+                : `${districts.length} district${districts.length === 1 ? '' : 's'} with registered farms in ${form.state}`}</small>
+            </div>
+            <div className="field">
+              <label htmlFor="cp-season">Season</label>
+              <select id="cp-season" className="input" value={form.season} onChange={(e) => set('season', e.target.value)}>
+                {Object.entries(SEASON).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="field">
+            <label>Show this advice when</label>
+            <div className="chips">
+              {Object.entries(WHEN).map(([k, l]) => (
+                <button type="button" key={k} className={`chip ${form.trigger === k ? 'on' : ''}`} aria-pressed={form.trigger === k} onClick={() => set('trigger', k)}>{l}</button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="cp-en">Advice in English</label>
+            <textarea id="cp-en" className="input" rows="3" maxLength={1200} placeholder="e.g. If the monsoon is two weeks late, sow pigeon pea or pearl millet instead of soybean." value={form.advice.en} onChange={(e) => setAdvice('en', e.target.value)} />
+          </div>
+          <div className="admin-grid two">
+            <div className="field">
+              <label htmlFor="cp-hi">Hindi (optional)</label>
+              <textarea id="cp-hi" className="input" rows="3" maxLength={1200} value={form.advice.hi} onChange={(e) => setAdvice('hi', e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="cp-mr">Marathi (optional)</label>
+              <textarea id="cp-mr" className="input" rows="3" maxLength={1200} value={form.advice.mr} onChange={(e) => setAdvice('mr', e.target.value)} />
+            </div>
+          </div>
+          <small className="muted" style={{ marginTop: -10 }}>Farmers reading in Hindi or Marathi see the English text when no translation is given.</small>
+          <div className="admin-grid">
+            <div className="field">
+              <label htmlFor="cp-src">Source</label>
+              <input id="cp-src" className="input" value={form.source} onChange={(e) => set('source', e.target.value)} />
+            </div>
+            <div className="field span2">
+              <label htmlFor="cp-url">Link to the plan (optional)</label>
+              <input id="cp-url" className="input" type="url" placeholder="https://…" value={form.sourceUrl} onChange={(e) => set('sourceUrl', e.target.value)} />
+            </div>
+          </div>
+          {error && <div className="err">{error}</div>}
+          <div className="row">
+            <button className="btn sun" disabled={busy}>{busy ? 'Saving…' : editing === 'new' ? 'Add advice' : 'Save changes'}</button>
+            <button type="button" className="btn ghost" onClick={() => { setEditing(null); setError(''); }}>Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {!list && !error && <div className="loader"><i /></div>}
+      {list && !list.length && !editing && <p className="muted admin-empty">No district advice yet.</p>}
+      {list?.length > 0 && (
+        <div className="table-scroll">
+          <table className="plain admin-table">
+            <thead><tr><th>District</th><th>Season</th><th>When</th><th>Advice</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {list.map((pl) => (
+                <tr key={pl._id} className={editing === pl._id ? 'is-editing' : ''}>
+                  <td><b>{pl.district}</b><div className="small muted">{pl.state}</div></td>
+                  <td>{SEASON[pl.season]}</td>
+                  <td>{WHEN[pl.trigger]}</td>
+                  <td className="cp-cell">{pl.advice.en}<div className="small muted">{[pl.advice.hi && 'Hindi', pl.advice.mr && 'Marathi'].filter(Boolean).join(' · ') || 'English only'}</div></td>
+                  <td><span className={`badge ${pl.active ? 'good' : 'neutral'}`}>{pl.active ? 'Shown' : 'Withdrawn'}</span></td>
+                  <td className="admin-actions"><div>
+                    <button className="linkish" onClick={() => open(pl)}>Edit</button>
+                    <button className="linkish" onClick={() => toggle(pl)}>{pl.active ? 'Withdraw' : 'Restore'}</button>
+                    <button className="linkish danger" onClick={() => remove(pl)}>Delete</button>
+                  </div></td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

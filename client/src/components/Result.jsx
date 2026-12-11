@@ -3,7 +3,7 @@ import { api } from '../lib/api.js';
 import { useLang } from '../lib/i18n.jsx';
 import { Ring } from './Art.jsx';
 import { Check, Warn, Drop, Sun, Cloud, Mountain, Print, Calendar, Bag, ArrowUpRight, Arrow } from './Icons.jsx';
-import SeasonOutlook, { AdviceTag } from './SeasonOutlook.jsx';
+import SeasonOutlook, { AdviceTag, DistrictPlans } from './SeasonOutlook.jsx';
 
 export const rs = (n) => (n == null ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 const MONTHS = 'JFMAMJJASOND'.split('');
@@ -29,6 +29,7 @@ export default function Result({ data, onReset }) {
     <div className="stack">
       <Climate c={data.climate} location={data.location} irrigation={data.irrigation} />
       <SeasonOutlook o={outlook} />
+      <DistrictPlans plans={data.contingency} />
       {data.warnings?.map((w, i) => <div className="warn-box" key={i}><Warn /> {w}</div>)}
 
       <div>

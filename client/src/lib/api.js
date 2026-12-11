@@ -69,6 +69,11 @@ export const api = {
     deleteOutlook: (id) => request(`/admin/outlooks/${id}`, { method: 'DELETE' }),
     users: (q) => request(`/admin/users?q=${encodeURIComponent(q)}`),
     feedback: () => request('/admin/feedback'),
+    districts: (state) => request(`/admin/districts?state=${encodeURIComponent(state)}`),
+    plans: () => request('/admin/contingency'),
+    createPlan: (body) => request('/admin/contingency', { method: 'POST', body }),
+    updatePlan: (id, body) => request(`/admin/contingency/${id}`, { method: 'PUT', body }),
+    deletePlan: (id) => request(`/admin/contingency/${id}`, { method: 'DELETE' }),
     setRole: (id, role) => request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
   },
 };

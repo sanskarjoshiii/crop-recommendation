@@ -87,3 +87,36 @@ export function AdviceTag({ advice, detail = false }) {
     </span>
   );
 }
+
+/**
+ * Advice from the district's official contingency plan. The plans the season's outlook calls
+ * for are shown open; the rest of the district plan is one tap away.
+ */
+export function DistrictPlans({ plans }) {
+  const { t, tf, lang } = useLang();
+  if (!plans?.length) return null;
+  const now = plans.filter((p) => p.applies);
+  const later = plans.filter((p) => !p.applies);
+  const text = (p) => p.advice?.[lang] || p.advice?.en;
+  const Item = ({ p }) => (
+    <li className={`cp-item cp-${p.trigger}`}>
+      <span className="cp-when">{t(`cp_${p.trigger}`)}</span>
+      <p>{text(p)}</p>
+      <span className="small muted">
+        {t('cp_source')}: {p.sourceUrl ? <a href={p.sourceUrl} target="_blank" rel="noreferrer">{p.source} <ArrowUpRight size={12} /></a> : p.source}
+      </span>
+    </li>
+  );
+  return (
+    <section className="cp">
+      <h3 className="cp-title">{tf('cp_title', { district: plans[0].district })}</h3>
+      {now.length > 0 && <ul className="cp-list">{now.map((p) => <Item key={p.id} p={p} />)}</ul>}
+      {later.length > 0 && (
+        <details className="cp-more" open={!now.length}>
+          <summary>{tf('cp_more', { n: later.length })}</summary>
+          <ul className="cp-list">{later.map((p) => <Item key={p.id} p={p} />)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
