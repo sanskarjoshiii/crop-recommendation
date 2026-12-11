@@ -7,7 +7,7 @@
  */
 import { initModel } from '../src/ml/model.js';
 import { getClimatology } from '../src/services/weather.js';
-import { rankCrops } from '../src/ml/suitability.js';
+import { rankCrops, compareOutlook } from '../src/ml/suitability.js';
 import { normaliseSoil } from '../src/services/soilScale.js';
 import { TYPICAL_PH } from '../src/data/cropRequirements.js';
 
@@ -32,8 +32,10 @@ initModel({ verbose: false });
 console.log('\n  Real-world check — top 3 vs crops actually grown there\n');
 
 let pass = 0;
+const climates = {};
 for (const [name, lat, lon, soilType, irrigated, expected] of CASES) {
   const climate = await getClimatology(lat, lon);
+  climates[name] = { climate, soilType };
   const { soil } = normaliseSoil({});
   soil.ph = TYPICAL_PH[soilType];
   const ranked = rankCrops({ climate, soil, irrigated, soilType, elevation: climate.elevation });
@@ -45,4 +47,80 @@ for (const [name, lat, lon, soilType, irrigated, expected] of CASES) {
   if (!ok) console.log(`        expected one of: ${expected.join(', ')}`);
 }
 console.log(`\n  ${pass}/${CASES.length} locations match real cropping patterns\n`);
-process.exit(pass === CASES.length ? 0 : 1);
+
+// ---------------------------------------------------------------------------------------
+// Seasonal rainfall outlook (% of normal) and water-source reliability.
+// ---------------------------------------------------------------------------------------
+console.log('  Rainfall outlook checks\n');
+let oPass = 0;
+let oTotal = 0;
+function check(label, ok, detail = '') {
+  oTotal++;
+  if (ok) oPass++;
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+}
+const ctxFor = (name, irrigation, rainfallOutlook) => {
+  const { climate, soilType } = climates[name];
+  const { soil } = normaliseSoil({});
+  soil.ph = TYPICAL_PH[soilType];
+  const ctx = { climate, soil, irrigated: irrigation !== 'rainfed', irrigation, soilType, elevation: climate.elevation };
+  return rainfallOutlook == null ? ctx : { ...ctx, rainfallOutlook };
+};
+
+// 1. Outlook 100 is a no-op: every crop, factor and note identical to omitting it.
+let identical = 0;
+let scenarios = 0;
+for (const name of Object.keys(climates)) {
+  for (const irrigation of ['rainfed', 'canal', 'borewell', 'drip', 'sprinkler', 'other']) {
+    scenarios++;
+    if (JSON.stringify(rankCrops(ctxFor(name, irrigation))) === JSON.stringify(rankCrops(ctxFor(name, irrigation, 100)))) identical++;
+  }
+}
+check('outlook 100 gives identical results to no outlook', identical === scenarios, `${identical}/${scenarios} location × water-source scenarios`);
+
+// 2. Explanation stays exact in a deficit year: contributions still multiply back to the match.
+let exact = 0;
+let crops = 0;
+for (const name of Object.keys(climates)) {
+  for (const r of rankCrops(ctxFor(name, 'borewell', 70))) {
+    crops++;
+    const sum = r.factors.reduce((a, f) => a + f.contribution, 0);
+    if (r.explanation.exact && Math.abs(Math.exp(sum) * 100 - r.match) < 0.06) exact++;
+  }
+}
+check('factor contributions sum exactly at outlook 70', exact === crops, `${exact}/${crops} crop scores`);
+
+// 3. Rain-fed farm, 70% outlook: water-hungry rice drops, drought-tolerant pigeon pea holds.
+const find = (cmp, crop) => cmp.crops.find((c) => c.crop === crop) ?? null;
+const full = (name, irrigation, outlook) => compareOutlook(ctxFor(name, irrigation, outlook), { top: 22 });
+const indore = full('Indore, Madhya Pradesh', 'rainfed', 70);
+const iRice = find(indore, 'rice');
+const iPigeon = find(indore, 'pigeonpeas');
+check('Indore rain-fed @70%: rice drops in rank', iRice.outlook.rank > iRice.normal.rank,
+  `#${iRice.normal.rank} → #${iRice.outlook.rank}, ${iRice.normal.match}% → ${iRice.outlook.match}%`);
+check('Indore rain-fed @70%: pigeon pea does not drop', iPigeon.outlook.rank <= iPigeon.normal.rank,
+  `#${iPigeon.normal.rank} → #${iPigeon.outlook.rank}, ${iPigeon.normal.match}% → ${iPigeon.outlook.match}%`);
+
+// Same pattern across the rain-fed dryland districts. Pigeon pea's own MATCH must not fall;
+// its rank may slip a place where another dryland crop (e.g. cotton) gains even more.
+for (const name of ['Nagpur, Maharashtra', 'Baramati, Maharashtra', 'Lucknow, Uttar Pradesh']) {
+  const cmp = full(name, 'rainfed', 70);
+  const rice = find(cmp, 'rice');
+  const pp = find(cmp, 'pigeonpeas');
+  check(`${name.split(',')[0]} rain-fed @70%: rice drops, pigeon pea match holds and stays top 5`,
+    rice.outlook.rank > rice.normal.rank && rice.matchChange < 0 && pp.matchChange >= 0 && pp.outlook.rank <= 5,
+    `rice #${rice.normal.rank}→#${rice.outlook.rank}; pigeon pea #${pp.normal.rank}→#${pp.outlook.rank} (${pp.normal.match}%→${pp.outlook.match}%)`);
+}
+
+// 4. Water-source reliability: in a deficit year a borewell keeps more of its credit than a
+//    farm pond, which keeps more than rain-fed — and none beats a normal year.
+const riceAt = (irrigation, outlook) => rankCrops(ctxFor('Nagpur, Maharashtra', irrigation, outlook)).find((r) => r.crop === 'rice');
+const nRain = riceAt('rainfed', 70).match;
+const nPond = riceAt('farmpond', 70).match;
+const nBore = riceAt('borewell', 70).match;
+const nNormal = riceAt('borewell', 100).match;
+check('Nagpur rice @70%: rain-fed < farm pond < borewell < borewell in a normal year',
+  nRain < nPond && nPond < nBore && nBore < nNormal, `${nRain}% < ${nPond}% < ${nBore}% < ${nNormal}%`);
+
+console.log(`\n  ${oPass}/${oTotal} rainfall outlook checks passed\n`);
+process.exit(pass === CASES.length && oPass === oTotal ? 0 : 1);
