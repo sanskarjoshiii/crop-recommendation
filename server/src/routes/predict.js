@@ -3,7 +3,10 @@ import Profile from '../models/Profile.js';
 import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStats } from '../ml/model.js';
-import { rankCrops, scoreCrop, compareOutlook, RAINFALL_OUTLOOK } from '../ml/suitability.js';
+import { scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
+import { rankForSeason, compareRankings } from '../ml/seasonOutlook.js';
+import { getSeasonalForecast } from '../services/seasonalForecast.js';
+import SeasonOutlook from '../models/SeasonOutlook.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
@@ -94,13 +97,30 @@ router.post('/', requireAuth, async (req, res, next) => {
       return res.status(503).json({ error: 'Could not get climate data for your location right now. Please try again in a minute.' });
     }
 
-    const ranked = rankCrops(ctx, { season });
-    const comparison = compareOutlook(ctx, { season }, ranked);
+    // Forecast sources. Neither is allowed to fail the recommendation: without them the farmer
+    // simply gets normal-year advice, and the card says why.
+    const [official, forecast] = await Promise.all([
+      SeasonOutlook.inForce(profile.state).catch(() => []),
+      getSeasonalForecast(profile.latitude, profile.longitude).catch((err) => {
+        console.warn('  [forecast] unavailable:', err.message);
+        return null;
+      }),
+    ]);
+    const sources = { official, forecast };
+    const season0 = rankForSeason(ctx, { season, ...sources });
+    const { ranked, normalRanked, outlook, mode } = season0;
+    // Customise and "why not this crop?" re-score every crop on the basis it was shown with.
+    const { factorsByCrop } = season === 'all' ? season0 : rankForSeason(ctx, { season: 'all', ...sources });
+    const changed = mode === 'whatif' || outlook.adjusted > 0 || ranked.some((r) => r.basis.status === 'applied');
+    const comparison = changed
+      ? { rainfallOutlook: ctx.rainfallOutlook, mode, top: 5, crops: compareRankings(normalRanked, ranked, 5) }
+      : null;
+
     const prices = await getPrices(ranked.slice(0, 8).map((r) => r.crop), ctx.state);
     const recommendations = ranked.slice(0, 3).map((r) => enrich(r, ctx, prices));
     const others = ranked.slice(3, 8).map((r) => ({
       crop: r.crop, label: r.label, match: r.match, rating: r.rating, season: r.season,
-      concern: r.concerns[0] ?? null,
+      concern: r.concerns[0] ?? null, advice: r.advice, basis: r.basis,
       profit: estimateProfit(metaFor(r.crop), prices[r.crop], r.match, ctx.farmSize),
     }));
 
@@ -120,12 +140,13 @@ router.post('/', requireAuth, async (req, res, next) => {
       season,
       rainfallOutlook: ctx.rainfallOutlook,
       comparison,
+      outlook,
       location: { latitude: profile.latitude, longitude: profile.longitude, label: profile.locationLabel },
       weather: {
         temperature: climate.meanTemp, humidity: climate.meanHumidity, rainfall: climate.annualRain,
         source: climate.source, window: climate.window,
       },
-      context: { ...rest, months: climate.months, elevation: ctx.elevation },
+      context: { ...rest, months: climate.months, elevation: ctx.elevation, basisFactors: factorsByCrop },
       recommendations,
       others,
       warnings,
@@ -142,6 +163,17 @@ function contextOf(record) {
   return { ...c, climate: { months: c.months } };
 }
 
+/**
+ * Score one crop exactly as it was shown: with the forecast factors stored for it (if any).
+ * Plans saved before forecasts existed have no basisFactors and re-score as before.
+ */
+function scoreAsShown(crop, ctx) {
+  const factors = ctx.basisFactors?.[crop];
+  return scoreCrop(crop, factors && !(ctx.rainfallOutlook && ctx.rainfallOutlook !== RAINFALL_OUTLOOK.normal)
+    ? { ...ctx, rainfallOutlook: undefined, monthFactors: factors }
+    : ctx);
+}
+
 function shape(r) {
   return {
     id: r._id,
@@ -149,6 +181,7 @@ function shape(r) {
     season: r.season,
     rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
     comparison: r.comparison ?? null,
+    outlook: r.outlook ?? null,
     soil: r.soil,
     levels: r.levels,
     soilKnown: r.context?.soilKnown,
@@ -177,6 +210,7 @@ router.get('/history', requireAuth, async (req, res, next) => {
         createdAt: r.createdAt,
         season: r.season ?? 'all',
         rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
+        outlook: r.outlook ? { status: r.outlook.status, lean: r.outlook.lean ?? null, pct: r.outlook.pct ?? null } : null,
         soil: r.soil,
         location: r.location,
         top: (r.recommendations ?? []).map((x) => ({
@@ -229,7 +263,7 @@ router.post('/:id/customize', requireAuth, async (req, res, next) => {
     const preferredCrops = Array.isArray(req.body?.preferredCrops) ? req.body.preferredCrops : [];
     const farmSize = numberOrNull(req.body?.farmSize) ?? ctx.farmSize ?? 1;
 
-    const ranked = rankCrops(ctx);
+    const ranked = Object.keys(REQUIREMENTS).map((c) => scoreAsShown(c, ctx)).sort((a, b) => b.match - a.match);
     const prices = await getPrices(ranked.map((r) => r.crop), ctx.state);
     const result = applyConstraints(ranked.map((r) => ({ crop: r.crop, match: r.match })), {
       budgetPerAcre, maxDurationDays, preferredCrops, farmSize,
@@ -253,7 +287,7 @@ router.get('/:id/explain/:crop', requireAuth, async (req, res, next) => {
 
     const ctx = contextOf(record);
     const prices = await getPrices([crop], ctx.state);
-    res.json(enrich(scoreCrop(crop, ctx), ctx, prices));
+    res.json(enrich(scoreAsShown(crop, ctx), ctx, prices));
   } catch (err) {
     next(err);
   }

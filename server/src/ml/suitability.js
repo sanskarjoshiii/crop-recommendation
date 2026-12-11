@@ -106,12 +106,15 @@ export function scoreCrop(crop, ctx) {
   // The outlook scales every month's historical rain (season rain, stored monsoon moisture
   // and the dry-month count alike): a deficit monsoon also leaves less moisture for rabi.
   const [wMin, wMax, wExcess] = req.water;
-  const outlook = ctx.rainfallOutlook ?? RAINFALL_OUTLOOK.normal;
-  const rf = outlook / 100;
-  let rain = ms.reduce((a, m) => a + m.rain, 0) * rf;
+  // A seasonal forecast arrives as ctx.monthFactors[0..11]: it scales only the months it
+  // covers. An advisor's what-if (ctx.rainfallOutlook) scales every month, as before.
+  const uniform = (ctx.rainfallOutlook ?? RAINFALL_OUTLOOK.normal) / 100;
+  const rfOf = (m) => ctx.monthFactors?.[m - 1] ?? uniform;
+  const rainNormal = ms.reduce((a, m) => a + m.rain, 0);
+  let rain = req.months.reduce((a, m) => a + climate.months[m - 1].rain * rfOf(m), 0);
   const isRabi = SEASON_OF(crop) === 'Rabi';
   if (isRabi) {
-    const monsoon = [7, 8, 9, 10].reduce((a, m) => a + climate.months[m - 1].rain, 0) * rf;
+    const monsoon = [7, 8, 9, 10].reduce((a, m) => a + climate.months[m - 1].rain * rfOf(m), 0);
     // Black / clay soils store far more monsoon moisture than sandy ones.
     const store = { black: [0.35, 200], clay: [0.35, 200], sandy: [0.1, 60] }[soilType] ?? [0.25, 150];
     rain += Math.min(store[1], store[0] * monsoon);
@@ -119,7 +122,11 @@ export function scoreCrop(crop, ctx) {
   const wetScore = trap(rain, null, null, wMax, wExcess * 1.6);
   let dryScore = trap(rain, wMin * 0.4, wMin, null, null);
   // Perennials must also survive the dry months, not just receive enough rain overall.
-  const dryMonths = climate.months.filter((m) => m.rain * rf < 40).length;
+  const dryMonths = climate.months.filter((m, i) => m.rain * rfOf(i + 1) < 40).length;
+  // The outlook this crop actually feels over its own season (= the what-if value when uniform).
+  const outlook = ctx.monthFactors
+    ? (rainNormal > 0 ? Math.round((ms.reduce((a, m, i) => a + m.rain * rfOf(req.months[i]), 0) / rainNormal) * 100) : RAINFALL_OUTLOOK.normal)
+    : (ctx.rainfallOutlook ?? RAINFALL_OUTLOOK.normal);
   if (req.dryMonths != null) dryScore = Math.min(dryScore, trap(dryMonths, null, null, req.dryMonths, req.dryMonths + 5));
   const covered = irrigated && !req.rainfedOnly;
   // Irrigation lifts the dry-side score towards 1 by the share of the shortfall the source
@@ -128,7 +135,8 @@ export function scoreCrop(crop, ctx) {
   const irrigatedDry = credit >= 1 ? 1 : dryScore + credit * (1 - dryScore);
   const sW = Math.min(wetScore, covered ? irrigatedDry : dryScore);
   const shortfall = Math.max(0, wMin - rain);
-  const rainValue = `${Math.round(rain)} mm` + (outlook !== RAINFALL_OUTLOOK.normal ? ` (${outlook}% of normal)` : '');
+  const rainValue = `${Math.round(rain)} mm` + (outlook !== RAINFALL_OUTLOOK.normal
+    ? (ctx.monthFactors ? ` (forecast ${outlook}% of normal)` : ` (${outlook}% of normal)`) : '');
   const atRisk = covered && credit < 1 && dryScore < 0.85
     ? ` In a ${outlook}% rain year your water source may run short — irrigation counted at ${Math.round(credit * 100)}%.` : '';
   add('water', 'Water', sW, rainValue, `${wMin}–${wMax} mm`,

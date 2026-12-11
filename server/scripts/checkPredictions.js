@@ -8,6 +8,8 @@
 import { initModel } from '../src/ml/model.js';
 import { getClimatology } from '../src/services/weather.js';
 import { rankCrops, compareOutlook } from '../src/ml/suitability.js';
+import { rankForSeason } from '../src/ml/seasonOutlook.js';
+import { summarise } from '../src/services/seasonalForecast.js';
 import { normaliseSoil } from '../src/services/soilScale.js';
 import { TYPICAL_PH } from '../src/data/cropRequirements.js';
 
@@ -122,5 +124,45 @@ const nNormal = riceAt('borewell', 100).match;
 check('Nagpur rice @70%: rain-fed < farm pond < borewell < borewell in a normal year',
   nRain < nPond && nPond < nBore && nBore < nNormal, `${nRain}% < ${nPond}% < ${nBore}% < ${nNormal}%`);
 
-console.log(`\n  ${oPass}/${oTotal} rainfall outlook checks passed\n`);
+// 5. Season forecast (synthetic, so the checks don't depend on this month's live forecast).
+console.log('\n  Season forecast checks\n');
+const fakeForecast = (pct, agree, months = [6, 7, 8, 9, 10], normalPerMonth = 150) => ({
+  source: 'test', sourceType: 'model', issued: '2027-05-05', nextUpdate: '2027-06-05', runCount: 50,
+  months: months.map((month) => {
+    const normal = normalPerMonth;
+    const mean = (normal * pct) / 100;
+    // `agree` share of runs on the forecast's side of normal, the rest on the other side.
+    const side = pct < 100 ? -1 : 1;
+    const runs = Array.from({ length: 50 }, (_, i) => normal + side * (i < agree * 50 ? 1 : -1) * 0.2 * normal);
+    return { ym: `2027-${String(month).padStart(2, '0')}`, month, mean, normal, runs };
+  }),
+});
+const sNorm = summarise(fakeForecast(80, 0.9), [6, 7, 8, 9]);
+check('forecast 80% with 90% agreement reads as likely less rain', sNorm.lean === 'dry' && sNorm.strength === 'likely', `${sNorm.pct}%, ${sNorm.agreeLess * 100}% agree`);
+const sWeak = summarise(fakeForecast(85, 0.5), [6, 7, 8, 9]);
+check('forecast with only 50% agreement changes nothing', sWeak.lean === null);
+const sDry = summarise(fakeForecast(60, 1, [1, 2, 3], 10), [1, 2, 3]);
+check('dry-season months (under 100 mm normal) are not decisive', sDry.decisive === false);
+
+const nagpur = ctxFor('Nagpur, Maharashtra', 'rainfed');
+const plain = rankForSeason(nagpur, { season: 'kharif' });
+const reference = rankCrops(nagpur, { season: 'kharif' });
+check('no forecast: ranking identical to normal-year ranking',
+  JSON.stringify(plain.ranked.map((r) => [r.crop, r.match])) === JSON.stringify(reference.map((r) => [r.crop, r.match])));
+const dryYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(75, 0.9) });
+const dRice = dryYear.ranked.find((r) => r.crop === 'rice');
+const pRice = plain.ranked.find((r) => r.crop === 'rice');
+check('clear dry forecast lowers rice and says why', dRice.basis.status === 'applied' && dRice.match < pRice.match && dryYear.outlook.status === 'applied',
+  `${pRice.match}% → ${dRice.match}%, card: ${dryYear.outlook.lean}/${dryYear.outlook.strength}`);
+check('forecast-adjusted scores still explain exactly',
+  dryYear.ranked.every((r) => Math.abs(Math.exp(r.factors.reduce((a, f) => a + f.contribution, 0)) * 100 - r.match) < 0.06));
+check('every crop gets a plan B only when it can fail in a dry year',
+  dryYear.ranked.every((r) => !r.planB || ['needsRain', 'risky'].includes(r.advice)));
+const weakYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(85, 0.5) });
+check('uncertain forecast leaves advice unchanged', JSON.stringify(weakYear.ranked.map((r) => r.match)) === JSON.stringify(plain.ranked.map((r) => r.match)), `card: ${weakYear.outlook.status}`);
+const imd = { months: [6, 7, 8, 9], expectedPct: 110, chanceLess: 10, chanceMore: 70, source: 'IMD', title: 'test', issuedOn: '2027-05-27' };
+const withImd = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(75, 0.9), official: [imd] });
+check('official IMD outlook takes precedence over the model', withImd.outlook.sourceType === 'official' && withImd.outlook.lean === 'wet', `IMD ${withImd.outlook.pct}% vs model 75%`);
+
+console.log(`\n  ${oPass}/${oTotal} rainfall outlook and forecast checks passed\n`);
 process.exit(pass === CASES.length && oPass === oTotal ? 0 : 1);
