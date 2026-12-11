@@ -18,9 +18,17 @@ import { getModel } from './model.js';
  * Climate is evaluated over each crop's OWN growing months from 3-year ERA5 normals.
  * Irrigation covers a rainfall shortfall (but not waterlogging from excess rain).
  * N/P/K carry low weight: unlike climate, they are corrected with fertiliser.
+ *
+ * Seasonal rainfall outlook: ERA5 normals describe an average year, so they cannot see an
+ * abnormal monsoon (e.g. an El Niño deficit). ctx.rainfallOutlook (% of normal, default 100)
+ * scales the historical rainfall before the water score is computed. Only the INPUT to the
+ * water factor changes — the formula, the weights and the log-sum are untouched, so the
+ * explanation stays exact. At 100 every result is identical to the no-outlook case.
  */
 
-const W = { temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, N: 0.15, P: 0.15, K: 0.15 };
+export const RAINFALL_OUTLOOK = { min: 50, max: 120, normal: 100 };
+
+const W ={ temperature: 1.0, water: 1.0, cold: 1.0, humidity: 0.5, elevation: 0.8, ph: 0.6, soilType: 0.4, N: 0.15, P: 0.15, K: 0.15 };
 const FLOOR = 0.03;
 
 /** Trapezoid membership: 0 at a / d, 1 between b and c. null bounds mean "no limit". */
@@ -68,11 +76,15 @@ export function scoreCrop(crop, ctx) {
       : `Too hot during ${period} — averages ${r1(T)} °C, needs ${tb}–${tc} °C.`);
 
   // Water — season rainfall; rabi crops also draw on moisture stored from the monsoon.
+  // The outlook scales every month's historical rain (season rain, stored monsoon moisture
+  // and the dry-month count alike): a deficit monsoon also leaves less moisture for rabi.
   const [wMin, wMax, wExcess] = req.water;
-  let rain = ms.reduce((a, m) => a + m.rain, 0);
+  const outlook = ctx.rainfallOutlook ?? RAINFALL_OUTLOOK.normal;
+  const rf = outlook / 100;
+  let rain = ms.reduce((a, m) => a + m.rain, 0) * rf;
   const isRabi = SEASON_OF(crop) === 'Rabi';
   if (isRabi) {
-    const monsoon = [7, 8, 9, 10].reduce((a, m) => a + climate.months[m - 1].rain, 0);
+    const monsoon = [7, 8, 9, 10].reduce((a, m) => a + climate.months[m - 1].rain, 0) * rf;
     // Black / clay soils store far more monsoon moisture than sandy ones.
     const store = { black: [0.35, 200], clay: [0.35, 200], sandy: [0.1, 60] }[soilType] ?? [0.25, 150];
     rain += Math.min(store[1], store[0] * monsoon);
@@ -80,12 +92,13 @@ export function scoreCrop(crop, ctx) {
   const wetScore = trap(rain, null, null, wMax, wExcess * 1.6);
   let dryScore = trap(rain, wMin * 0.4, wMin, null, null);
   // Perennials must also survive the dry months, not just receive enough rain overall.
-  const dryMonths = climate.months.filter((m) => m.rain < 40).length;
+  const dryMonths = climate.months.filter((m) => m.rain * rf < 40).length;
   if (req.dryMonths != null) dryScore = Math.min(dryScore, trap(dryMonths, null, null, req.dryMonths, req.dryMonths + 5));
   const covered = irrigated && !req.rainfedOnly;
   const sW = Math.min(wetScore, covered ? 1 : dryScore);
   const shortfall = Math.max(0, wMin - rain);
-  add('water', 'Water', sW, `${Math.round(rain)} mm`, `${wMin}–${wMax} mm`,
+  const rainValue = `${Math.round(rain)} mm` + (outlook !== RAINFALL_OUTLOOK.normal ? ` (${outlook}% of normal)` : '');
+  add('water', 'Water', sW, rainValue, `${wMin}–${wMax} mm`,
     wetScore < 0.85 ? `Too much rain (${Math.round(rain)} mm in ${period}) — risk of waterlogging and disease.`
       : dryScore < 0.85 && covered && shortfall === 0 ? `Your irrigation carries it through ${dryMonths} dry months.`
       : dryScore < 0.85 && !covered && shortfall === 0 ? `${dryMonths} dry months a year — needs irrigation to survive them.`

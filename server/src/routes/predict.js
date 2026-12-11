@@ -3,7 +3,7 @@ import Profile from '../models/Profile.js';
 import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStats } from '../ml/model.js';
-import { rankCrops, scoreCrop } from '../ml/suitability.js';
+import { rankCrops, scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
@@ -26,8 +26,24 @@ router.get('/meta', (req, res) => {
   });
 });
 
+/**
+ * Expected seasonal rainfall as % of normal. Optional: missing / empty means a normal year.
+ * Anything else must be a number in [50, 120]; out-of-range input is rejected, not clamped.
+ */
+export function parseRainfallOutlook(v) {
+  if (v == null || v === '') return RAINFALL_OUTLOOK.normal;
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n) || n < RAINFALL_OUTLOOK.min || n > RAINFALL_OUTLOOK.max) {
+    throw Object.assign(new Error(
+      `rainfallOutlook must be a number from ${RAINFALL_OUTLOOK.min} to ${RAINFALL_OUTLOOK.max} (percent of normal seasonal rainfall; 100 = normal year)`,
+    ), { status: 400 });
+  }
+  return n;
+}
+
 /** Builds the scoring context from a profile and the farmer's soil input. */
 async function buildContext(profile, body = {}) {
+  const rainfallOutlook = parseRainfallOutlook(body.rainfallOutlook);
   const input = body.soil ?? body;
   const { soil, levels } = normaliseSoil(input);
   const has = (v) => v != null && v !== '' && !(typeof v === 'object' && !v.level && (v.value == null || v.value === ''));
@@ -49,6 +65,7 @@ async function buildContext(profile, body = {}) {
     elevation: profile.elevation ?? climate.elevation,
     state: profile.state,
     farmSize: profile.farmSize || 1,
+    rainfallOutlook,
   };
 }
 
