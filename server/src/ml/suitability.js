@@ -204,7 +204,7 @@ export function scoreCrop(crop, ctx) {
     const where = ctx.region.name;
     const sL = { major: 1, grown: 0.9, other: 0.6 }[standing];
     add('local', 'Grown locally', sL,
-      { major: 'Main crop', grown: 'Grown here', other: 'Rare here' }[standing], `a crop of ${where}`,
+      `${{ major: 'Main crop', grown: 'Grown', other: 'Rarely grown' }[standing]} in ${where}`, null,
       standing === 'major' ? `One of the main crops of ${where} — markets, seed and advice are close at hand.`
         : standing === 'grown' ? `Grown in ${where}, on a smaller area than the main crops.`
         : `Few farmers in ${where} grow it — check for buyers and seed before you sow.`);

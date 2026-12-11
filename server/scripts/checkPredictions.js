@@ -8,11 +8,11 @@
 import { initModel } from '../src/ml/model.js';
 import { getClimatology } from '../src/services/weather.js';
 import { rankCrops, compareOutlook } from '../src/ml/suitability.js';
-import { rankForSeason } from '../src/ml/seasonOutlook.js';
+import { rankForSeason, groupForFarmer } from '../src/ml/seasonOutlook.js';
 import { summarise } from '../src/services/seasonalForecast.js';
 import { normaliseSoil } from '../src/services/soilScale.js';
 import { TYPICAL_PH } from '../src/data/cropRequirements.js';
-import { maharashtraRegion } from '../src/data/maharashtra.js';
+import { maharashtraRegion, REGIONS } from '../src/data/maharashtra.js';
 
 const CASES = [
   ['Guwahati, Assam',        26.18, 91.75, 'alluvial', false, ['rice', 'jute']],
@@ -173,6 +173,13 @@ check('forecast-adjusted scores still explain exactly',
   dryYear.ranked.every((r) => Math.abs(Math.exp(r.factors.reduce((a, f) => a + f.contribution, 0)) * 100 - r.match) < 0.06));
 check('every crop gets a plan B only when it can fail in a dry year',
   dryYear.ranked.every((r) => !r.planB || ['needsRain', 'risky'].includes(r.advice)));
+const RISKY_ADVICE = ['risky', 'needsRain', 'heavyRainRisk'];
+const g = groupForFarmer(dryYear.ranked, dryYear.normalRanked, { local: REGIONS.eastVidarbha.major });
+check('dry year, Nagpur: best 3 and also-good are all safe', g.best.length === 3 && [...g.best, ...g.backups].every((r) => !RISKY_ADVICE.includes(r.advice) && r.match >= 55),
+  `best ${g.best.map((r) => r.crop).join(', ')}; also ${g.backups.map((r) => r.crop).join(', ')}`);
+check('dry year, Nagpur: rice (a main local crop) is listed as risky with the forecast reason',
+  g.risky.some((r) => r.crop === 'rice' && ['forecast', 'dry', 'fit'].includes(r.reason.kind)),
+  g.risky.map((r) => `${r.crop} (${r.reason.kind})`).join(', '));
 const weakYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(85, 0.5) });
 check('uncertain forecast leaves advice unchanged', JSON.stringify(weakYear.ranked.map((r) => r.match)) === JSON.stringify(plain.ranked.map((r) => r.match)), `card: ${weakYear.outlook.status}`);
 

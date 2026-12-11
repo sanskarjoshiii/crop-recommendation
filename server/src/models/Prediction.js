@@ -27,6 +27,7 @@ const predictionSchema = new mongoose.Schema(
     context: mongoose.Schema.Types.Mixed,
     recommendations: [mongoose.Schema.Types.Mixed],
     others: [mongoose.Schema.Types.Mixed],
+    risky: { type: [mongoose.Schema.Types.Mixed], default: undefined }, // popular crops that are risky this season
     constraints: {
       budgetPerAcre: { type: Number, default: null },
       maxDurationDays: { type: Number, default: null },

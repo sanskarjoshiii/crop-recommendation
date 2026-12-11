@@ -119,6 +119,45 @@ export function rankForSeason(ctx, { season = 'all', forecast = null } = {}) {
   return { ranked, normalRanked, factorsByCrop, outlook: seasonCard(ctx, season, forecast, ranked) };
 }
 
+const RISKY = new Set(['risky', 'needsRain', 'heavyRainRisk']);
+
+/**
+ * The three groups a farmer sees, all from the ranking above (nothing re-scored):
+ *   best     the 3 best crops that are safe this season (falls back to the next best
+ *            crops if fewer than 3 are safe, so there are always 3)
+ *   backups  up to 3 more safe crops with a good match (>= GOOD_MATCH)
+ *   risky    up to 3 crops a farmer here would usually consider (the region's main crops,
+ *            then the normal-year top 8) that this season makes risky or a poor fit, with
+ *            the reason in numbers from the same engine
+ *
+ * @param local  the region's main crops (data/maharashtra.js), or []
+ */
+export function groupForFarmer(ranked, normalRanked, { local = [] } = {}) {
+  const ok = ranked.filter((r) => !RISKY.has(r.advice) && r.match >= GOOD_MATCH);
+  const best = ok.slice(0, 3);
+  for (const r of ranked) if (best.length < 3 && !best.includes(r)) best.push(r);
+  const backups = ok.filter((r) => !best.includes(r)).slice(0, 3);
+
+  const shown = new Set([...best, ...backups].map((r) => r.crop));
+  const byCrop = new Map(ranked.map((r) => [r.crop, r]));
+  const usual = [...new Set([...local, ...normalRanked.slice(0, 8).map((r) => r.crop)])];
+  const risky = usual
+    .map((c) => byCrop.get(c))
+    .filter((r) => r && !shown.has(r.crop) && (RISKY.has(r.advice) || r.match < GOOD_MATCH))
+    .slice(0, 3)
+    .map((r) => ({ ...r, reason: riskReason(r) }));
+  return { best, backups, risky };
+}
+
+/** Why a crop is risky, as data the client words in the farmer's language. */
+function riskReason(r) {
+  const sc = r.scenarios ?? {};
+  if (r.advice === 'risky') return { kind: 'forecast', from: sc.normal, to: r.match };
+  if (r.advice === 'needsRain') return { kind: 'dry', to: sc.dry };
+  if (r.advice === 'heavyRainRisk') return { kind: 'wet', to: sc.wet };
+  return { kind: 'fit', note: r.concerns?.[0] ?? null };
+}
+
 /** The headline card: the outlook over the farmer's chosen season (or the next months). */
 function seasonCard(ctx, season, forecast, ranked) {
   const months = SEASON_MONTHS[season] ?? (forecast ? forecast.months.map((m) => m.month) : [6, 7, 8, 9]);

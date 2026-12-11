@@ -5,7 +5,7 @@ import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStats } from '../ml/model.js';
 import { scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
-import { rankForSeason, compareRankings, describeCrop } from '../ml/seasonOutlook.js';
+import { rankForSeason, compareRankings, describeCrop, groupForFarmer } from '../ml/seasonOutlook.js';
 import { getSeasonalForecast } from '../services/seasonalForecast.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
@@ -14,7 +14,7 @@ import { buildSoilAdvice } from '../services/soilAdvice.js';
 import { normaliseSoil } from '../services/soilScale.js';
 import { getPrices, estimateProfit, REFERENCE_PRICES } from '../services/market.js';
 import { metaFor, CROP_META, CROP_KEYS } from '../data/cropMeta.js';
-import { maharashtraRegion } from '../data/maharashtra.js';
+import { maharashtraRegion, REGIONS } from '../data/maharashtra.js';
 
 const router = express.Router();
 const SEASONS = ['all', 'kharif', 'rabi', 'zaid', 'orchard'];
@@ -95,9 +95,16 @@ router.post('/', requireAuth, async (req, res, next) => {
     const changed = ranked.some((r) => r.basis.status === 'applied');
     const comparison = changed ? { top: 5, crops: compareRankings(normalRanked, ranked, 5) } : null;
 
-    const prices = await getPrices(ranked.slice(0, 8).map((r) => r.crop), ctx.state);
-    const recommendations = ranked.slice(0, 3).map((r) => enrich(r, ctx, prices));
-    const others = ranked.slice(3, 8).map((r) => ({
+    // Best 3 / also good / risky this season — all from the same ranking.
+    const groups = groupForFarmer(ranked, normalRanked, { local: ctx.region ? REGIONS[ctx.region.key].major : [] });
+    const prices = await getPrices([...groups.best, ...groups.backups].map((r) => r.crop), ctx.state);
+    const recommendations = groups.best.map((r) => enrich(r, ctx, prices));
+    const risky = groups.risky.map((r) => ({
+      crop: r.crop, label: r.label, match: r.match, season: r.season, advice: r.advice,
+      reason: r.reason, planB: r.planB ?? null,
+    }));
+    // Stored as 'others' (the field older plans use for the same place on the page).
+    const others = groups.backups.map((r) => ({
       crop: r.crop, label: r.label, match: r.match, rating: r.rating, season: r.season,
       concern: r.concerns[0] ?? null, advice: r.advice, basis: r.basis,
       profit: estimateProfit(metaFor(r.crop), prices[r.crop], r.match, ctx.farmSize),
@@ -128,6 +135,7 @@ router.post('/', requireAuth, async (req, res, next) => {
       context: { ...rest, months: climate.months, elevation: ctx.elevation, basisFactors: factorsByCrop },
       recommendations,
       others,
+      risky,
       warnings,
     });
 
@@ -170,6 +178,7 @@ function shape(r) {
     climate: { ...r.weather, months: r.context?.months, elevation: r.context?.elevation },
     recommendations: r.recommendations,
     others: r.others,
+    risky: r.risky ?? null, // null on plans saved before the risky list existed
     warnings: r.warnings,
     constraints: r.constraints,
     feedback: r.feedback ?? null,

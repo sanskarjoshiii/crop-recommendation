@@ -10,7 +10,7 @@ const MONTHS = 'JFMAMJJASOND'.split('');
 const RATING = { excellent: 'Excellent fit', good: 'Good fit', possible: 'Possible with care', poor: 'Not recommended' };
 
 export default function Result({ data, onReset }) {
-  const { t } = useLang();
+  const { t, tf } = useLang();
   const [sel, setSel] = useState(0);
   const [extra, setExtra] = useState(null);
   const [compare, setCompare] = useState(false);
@@ -51,7 +51,7 @@ export default function Result({ data, onReset }) {
 
       {data.others?.length > 0 && (
         <div>
-          <div className="section-title"><h3>{t('other_options')}</h3><span className="muted small">Tap any crop to see why it ranks lower</span></div>
+          <div className="section-title"><h3>{t('other_options')}</h3><span className="muted small">{t('other_sub')}</span></div>
           <div className="alts">
             {data.others.map((o) => (
               <button key={o.crop} className="alt" onClick={() => explain(o.crop)}>
@@ -62,6 +62,29 @@ export default function Result({ data, onReset }) {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {Array.isArray(data.risky) && (
+        <div>
+          <div className="section-title"><h3>{t('risky_title')}</h3><span className="muted small">{t('risky_sub')}</span></div>
+          {data.risky.length === 0 ? (
+            <p className="risk-none"><Check size={16} /> {t('risky_none')}</p>
+          ) : (
+            <div className="alts">
+              {data.risky.map((r) => (
+                <button key={r.crop} className="alt risk" onClick={() => explain(r.crop)}>
+                  <span><b>{r.label}</b><br /><span className="muted small">{r.season}</span>{r.advice && <><br /><AdviceTag advice={r.advice} /></>}</span>
+                  <span className="small">
+                    {riskText(r, tf)}
+                    {r.reason?.kind === 'fit' && r.reason.note && <span className="muted"> {r.reason.note}</span>}
+                  </span>
+                  <span className="small">{r.planB ? tf('rr_planb', { crop: r.planB.label }) : ''}</span>
+                  <span className="pct">{Math.round(r.match)}%</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -112,6 +135,16 @@ function OutlookComparison({ c }) {
       <p className="small muted" style={{ marginTop: 10 }}>{t('cmp_note')}</p>
     </div>
   );
+}
+
+/** The reason a crop is risky, worded from the engine's numbers. */
+function riskText(r, tf) {
+  const k = r.reason?.kind;
+  const pct = (n) => Math.round(n ?? 0);
+  if (k === 'forecast') return tf('rr_forecast', { a: pct(r.reason.from), b: pct(r.reason.to) });
+  if (k === 'dry') return tf('rr_dry', { b: pct(r.reason.to) });
+  if (k === 'wet') return tf('rr_wet', { b: pct(r.reason.to) });
+  return tf('rr_fit', { b: pct(r.match) });
 }
 
 function Climate({ c, location, irrigation, region }) {
@@ -220,7 +253,7 @@ function CropDetail({ crop, isExtra, onPlanB }) {
           </div>
           {crop.factors.map((f) => (
             <div className="factor" key={f.key}>
-              <span><b>{f.label}</b><br /><span className="small muted">{f.value} · needs {f.needs}</span></span>
+              <span><b>{f.label}</b><br /><span className="small muted">{f.value}{f.needs && <> · needs {f.needs}</>}</span></span>
               <div className="bar"><i className={`${f.status}-bg`} style={{ width: `${Math.max(4, f.score * 100)}%` }} /></div>
               <span className="small">{Math.round(f.score * 100)}%</span>
               {open && <span className="note">{f.note}</span>}

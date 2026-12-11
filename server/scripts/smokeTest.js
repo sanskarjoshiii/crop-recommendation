@@ -121,6 +121,13 @@ const pred = await call('/predict', {
 });
 check('prediction returned', pred.ok, pred.data?.error);
 check('exactly three recommendations', pred.data?.recommendations?.length === 3);
+const RISKY_ADVICE = ['risky', 'needsRain', 'heavyRainRisk'];
+const shownCrops = [...(pred.data?.recommendations ?? []), ...(pred.data?.others ?? [])].map((r) => r.crop);
+check('also-good crops are safe, good matches, up to 3', (pred.data?.others ?? []).length <= 3
+  && pred.data.others.every((o) => o.match >= 55 && !RISKY_ADVICE.includes(o.advice)), pred.data?.others?.map((o) => o.label).join(', '));
+check('risky list: up to 3 crops, each with a reason, none repeated from above', Array.isArray(pred.data?.risky) && pred.data.risky.length <= 3
+  && pred.data.risky.every((r) => r.reason?.kind && !shownCrops.includes(r.crop)),
+  pred.data?.risky?.map((r) => `${r.label} (${r.reason.kind})`).join(', ') || 'none risky');
 const topRec = pred.data?.recommendations?.[0];
 check('climate derived for the farm', pred.data?.climate?.months?.length === 12, `${pred.data?.climate?.rainfall} mm/yr`);
 check('top crop named with match %', !!topRec?.crop && topRec.match > 0, `${topRec?.label} ${topRec?.match}%`);
