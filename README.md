@@ -203,9 +203,8 @@ Scripts, each checking something that can actually break:
 cd server
 npm run eval            # cross-validated accuracy + attribution-exactness proof
 npm run check:weather   # confirms derived climate lands inside the training distribution
-npm run check:predict   # agronomic sanity, plus rain outlook and forecast checks
+npm run check:predict   # 17 real districts, plus rain outlook, forecast, C3S reader and Maharashtra region checks
 npm run smoke           # full user journey against a running server
-npm run check:admin     # admin console, district plans, harvest reports, alerts, account deletion
 npm run samples         # regenerates the verified sample data below
 ```
 
@@ -238,32 +237,69 @@ section 4 before it could reach a single prediction.
 
 ---
 
+### What the farmer sees
+
+The app has one kind of user: the farmer. Every plan shows
+
+1. **Best 3 for your farm** — the three best crops that are safe this season.
+2. **Also good** — up to three more safe crops with a good match (55% or more).
+3. **Risky this season** — up to three crops usually grown here (the region's main crops, then
+   the normal-year top 8) that this season makes risky, with the reason in numbers ("the rain
+   forecast lowers its match from 77% to 41%") and a Plan B where there is one.
+
+### Crops and Maharashtra regions
+
+33 crops: the dataset's 22 plus 11 major Maharashtra crops it lacks — soybean, rabi jowar, bajra,
+wheat, ragi, groundnut, sunflower, onion, turmeric, sugarcane (an Annual crop, offered in every
+season) and cashew. Their climate and soil needs and fertiliser doses are their own; for the
+optional soil-test N-P-K comparison they borrow the closest dataset crop's profile.
+
+Farms in Maharashtra are placed in one of six regions — Konkan, North Maharashtra, Western
+Maharashtra, Marathwada, West and East Vidarbha — by district name (old and new names), or the
+nearest district headquarters. A **Grown locally** factor (main crop 100%, grown 90%, rarely
+grown 60%, weight 0.5) joins the same log-sum, so the explanation stays exact. Other states get no
+such factor. Region crop lists are in `server/src/data/maharashtra.js`; check them against the
+district agriculture plans.
+
 ### Season rain outlook
 
 Each plan is scored against the coming season's rain, not a normal year, when there is a clear
 signal:
 
-1. **Official outlook** (IMD), entered by an admin, for the farm's state or all of India.
-2. Otherwise the **ECMWF seasonal forecast** (51 runs, via Open-Meteo, no key), used only when it
-   is at least 10% away from normal and at least 65% of runs agree.
-3. Otherwise a normal year, and the card says why (dry season, beyond the forecast horizon, no
-   clear signal).
+1. The **Copernicus C3S multi-system forecast** (ECMWF, Météo-France, DWD, CMCC, UK Met Office,
+   NCEP; up to 20 runs each so every model counts equally), when the monthly job has run.
+2. Otherwise the **ECMWF SEAS5 forecast** (51 runs, via Open-Meteo, no key).
+3. Either way it is used only when it is at least 10% away from normal and at least 65% of runs
+   agree; otherwise a normal year, and the card says why (dry season, beyond the forecast horizon,
+   no clear signal).
 
 Every crop is tagged **Safe choice / Only if rain comes / Risky / Suffers in heavy rain** from stress
-tests 20% drier and wetter than its basis, and risky crops get a Plan B. Advisors (role
-`advisor`) can still try rainfall what-ifs; farmers do not see that control.
+tests 20% drier and wetter than its basis, and risky crops get a Plan B.
 
-### Roles and the Admin page
+#### Monthly C3S job
 
-Set `ADMIN_EMAILS` in `server/.env` to your own email, sign in, and open **Admin**. From there:
-publish IMD outlooks, add district contingency advice (ICAR-CRIDA plans) in English / Hindi /
-Marathi, read pooled harvest reports, send an outlook as a rain alert, and make colleagues
-advisors or admins.
+C3S publishes on the 13th of each month. Once:
+
+1. Make a free account at https://cds.climate.copernicus.eu, accept the licence on the
+   "Seasonal forecast anomalies on single levels" dataset page, and put your personal access
+   token in `.env` as `CDS_API_KEY=`.
+2. From `server/`: `py -3 -m venv forecast/.venv` then
+   `forecast/.venv/Scripts/pip install -r forecast/requirements.txt` (Linux/macOS: `python3`,
+   `forecast/.venv/bin/pip`).
+
+Then every month (e.g. Windows Task Scheduler or cron on the 14th):
+
+```bash
+npm run forecast        # writes server/.cache/c3s-forecast.json; the API picks it up without a restart
+```
+
+A file older than 45 days is ignored, so a missed month falls back to Open-Meteo rather than
+advising on an old forecast.
 
 ### Rain alerts
 
 Farmers opt in on **My farm** (SMS or WhatsApp, explicit consent, one tap to withdraw, which erases
-the number). Run the monthly job after the forecast updates (about the 6th):
+the number). Run the monthly job after the forecast updates (after `npm run forecast`):
 
 ```bash
 npm run alerts -- --dry-run   # who would get what
@@ -287,22 +323,25 @@ server/
   src/
     data/Crop_recommendation.csv   dataset (2200 × 22 crops)
     data/cropMeta.js               per-crop economics: cost, duration, yield, season
+    data/cropRequirements.js       climate / soil needs and fertiliser doses of the 33 crops
+    data/maharashtra.js            six Maharashtra regions, district lookup, local crop lists
     ml/dataset.js                  CSV loading + stratified splitting
     ml/gaussianNB.js               classifier: fit / predict / explain / assess
     ml/model.js                    trains once at server boot
     ml/evaluate.js                 accuracy harness
     services/weather.js            Open-Meteo archive + forecast
-    services/seasonalForecast.js   ECMWF seasonal forecast, 51 runs, cached 12 h
+    services/seasonalForecast.js   C3S forecast file reader, else ECMWF SEAS5 via Open-Meteo
     services/notify.js             rain alert text (EN/HI/MR) and SMS/WhatsApp provider
     ml/seasonOutlook.js            season ranking, Safe/Risky tags, Plan B
     services/economics.js          budget & duration feasibility ranking
     services/soilAdvice.js         soil improvement from attributions
     models/                        Mongoose schemas
-    routes/                        auth, profile, predict, admin
-  scripts/                         eval, checks, smoke test, sendAlerts (monthly alerts job)
+    routes/                        auth, profile, predict
+  forecast/fetch_c3s.py            monthly C3S download (Python: cdsapi, h5py, numpy)
+  scripts/                         eval, checks, smoke test, forecast + sendAlerts (monthly jobs)
 client/
   public/                          manifest, icons, service worker (sw.js)
-  src/pages/                       Login, Profile, Predict, History, SavedResult, Market, Admin
+  src/pages/                       Login, Profile, Predict, History, SavedResult, Market
   src/components/                  Result, SeasonOutlook, HarvestReport, AccountSettings
 ```
 
@@ -310,7 +349,7 @@ client/
 
 ## 7. Status
 
-**All phases complete** — `npm run smoke` 49/49, `npm run check:admin` 38/38, `npm run check:predict` 14/14 real districts and 17/17 outlook checks.
+**All phases complete** — `npm run smoke` 46/46, `npm run check:predict` 16/17 real districts (Indore misses: soybean is #4 at 95%, behind jowar, cotton and pomegranate within 2.5 points) and 32/32 outlook, forecast, C3S and region checks.
 
 | Feature | State |
 |---|---|
@@ -324,8 +363,9 @@ client/
 | **Phase 5** — fertiliser in bags (soil-test-adjusted RDF, DAP N-credit), lime/gypsum by soil, organic advice | done |
 | History with analytics, reopen and delete; printable report | done |
 | Landing page, new olive/sun theme, English / Hindi / Marathi | done |
-| Season rain outlook (IMD or ECMWF), Safe / Risky tags, Plan B, advisor what-if | done |
-| Admin: IMD outlooks, district contingency plans, roles, harvest summary | done |
+| Season rain outlook (Copernicus C3S, else ECMWF SEAS5), Safe / Risky tags, Plan B | done |
+| Best 3 / Also good / Risky this season | done |
+| 11 Maharashtra crops; region-aware advice for Maharashtra farms | done |
 | Post-harvest reports from farmers | done |
 | Opt-in rain alerts (SMS / WhatsApp) with recorded consent; account deletion | done |
 | Installable, offline-readable web app | done |
