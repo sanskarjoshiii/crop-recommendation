@@ -2,6 +2,8 @@ import express from 'express';
 import mongoose from 'mongoose';
 import SeasonOutlook from '../models/SeasonOutlook.js';
 import User from '../models/User.js';
+import Prediction from '../models/Prediction.js';
+import { metaFor } from '../data/cropMeta.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { REGIONS } from '../data/regions.js';
 
@@ -129,6 +131,52 @@ router.patch('/users/:id/role', async (req, res, next) => {
     const user = await User.findByIdAndUpdate(req.params.id, { role }, { new: true });
     if (!user) return res.status(404).json({ error: 'Account not found' });
     res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.effectiveRole() } });
+  } catch (err) { next(err); }
+});
+
+/**
+ * Harvest reports, pooled: how each crop did against the yield we expected, and whether
+ * the rain outlook shown with the plan matched the rain farmers saw. No names or contact
+ * details leave this endpoint, only the district.
+ */
+router.get('/feedback', async (req, res, next) => {
+  try {
+    const rows = await Prediction.find({ feedback: { $exists: true } })
+      .sort({ 'feedback.at': -1 }).limit(2000)
+      .select('feedback outlook recommendations.crop recommendations.profit.yieldPerAcre others.crop others.profit.yieldPerAcre location.label season').lean();
+
+    const crops = {};
+    const rain = { less: { less: 0, normal: 0, more: 0 }, more: { less: 0, normal: 0, more: 0 }, normal: { less: 0, normal: 0, more: 0 } };
+    let sown = 0;
+    for (const r of rows) {
+      const fb = r.feedback;
+      // What the plan told the farmer to expect: a lean only if the forecast was applied.
+      const told = r.outlook?.status === 'applied' ? (r.outlook.lean === 'dry' ? 'less' : r.outlook.lean === 'wet' ? 'more' : 'normal') : 'normal';
+      rain[told][fb.rain]++;
+      if (!fb.crop) continue;
+      sown++;
+      const c = (crops[fb.crop] ??= { crop: fb.crop, label: metaFor(fb.crop).label, reports: 0, good: 0, ok: 0, poor: 0, yields: [], expected: [] });
+      c.reports++;
+      c[fb.outcome]++;
+      const planned = [...(r.recommendations ?? []), ...(r.others ?? [])].find((x) => x.crop === fb.crop);
+      if (fb.yieldPerAcre != null && planned?.profit?.yieldPerAcre != null) {
+        c.yields.push(fb.yieldPerAcre);
+        c.expected.push(planned.profit.yieldPerAcre);
+      }
+    }
+    const avg = (a) => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : null);
+    res.json({
+      total: rows.length,
+      sown,
+      crops: Object.values(crops)
+        .map(({ yields, expected, ...c }) => ({ ...c, yieldReports: yields.length, avgYield: avg(yields), avgExpected: avg(expected) }))
+        .sort((a, b) => b.reports - a.reports),
+      rain,
+      recent: rows.filter((r) => r.feedback.note).slice(0, 10).map((r) => ({
+        at: r.feedback.at, place: (r.location?.label ?? '').split(', ').slice(-2).join(', '), crop: r.feedback.crop ? metaFor(r.feedback.crop).label : null,
+        outcome: r.feedback.outcome, note: r.feedback.note,
+      })),
+    });
   } catch (err) { next(err); }
 });
 

@@ -101,6 +101,17 @@ try {
   const card = plan.data?.outlook;
   check('farm plan uses the official outlook', card?.sourceType === 'official' && card?.status === 'applied', card ? `${card.status} · ${card.source} · ${card.pct}%` : plan.data?.error);
 
+  // Harvest report on that plan reaches the pooled summary, without the village.
+  const top = plan.data?.recommendations?.[0];
+  await call(tokens.farmer, `/predict/${plan.data?.id}/feedback`, { method: 'PUT', body: { crop: top?.crop, rain: 'less', outcome: 'poor', yieldPerAcre: 3, note: 'Check note' } });
+  check('farmer cannot read the harvest summary', (await call(tokens.farmer, '/admin/feedback')).status === 403);
+  const summary = await call(tokens.admin, '/admin/feedback');
+  const row = summary.data?.crops?.find((c) => c.crop === top?.crop);
+  check('harvest report counted for its crop', row?.reports >= 1 && row?.poor >= 1, row ? `${row.label}: ${row.avgYield} vs ${row.avgExpected} q/acre` : summary.data?.error);
+  check('report scored against the outlook the plan showed', summary.data?.rain?.less?.less >= 1);
+  const mine = summary.data?.recent?.find((n) => n.note === 'Check note');
+  check('notes show district and state only', mine && !/Baramati/.test(mine.place), mine?.place);
+
   const edited = await call(tokens.admin, `/admin/outlooks/${oid}`, { method: 'PUT', body: { ...valid, active: false } });
   check('admin can withdraw an outlook', edited.ok && edited.data?.outlook?.active === false);
   const after = await call(tokens.farmer, '/predict', { method: 'POST', body: { soil: {}, season: 'kharif' } });

@@ -33,6 +33,19 @@ const predictionSchema = new mongoose.Schema(
       preferredCrops: { type: [String], default: [] },
     },
     warnings: { type: [String], default: [] },
+    // What actually happened, reported by the farmer after harvest. One report per plan;
+    // it lets advisors check the advice and the rain outlook against real seasons.
+    feedback: {
+      type: new mongoose.Schema({
+        crop: { type: String, default: null },               // crop key sown; null = did not sow
+        rain: { type: String, enum: ['less', 'normal', 'more'], required: true },
+        yieldPerAcre: { type: Number, min: 0, max: 1000, default: null }, // quintals
+        outcome: { type: String, enum: ['good', 'ok', 'poor'], default: null },
+        note: { type: String, trim: true, maxlength: 500, default: '' },
+        at: { type: Date, default: Date.now },
+      }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

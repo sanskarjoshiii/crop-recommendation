@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import Profile from '../models/Profile.js';
 import Prediction from '../models/Prediction.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -13,7 +14,7 @@ import { applyConstraints, constraintBounds } from '../services/economics.js';
 import { buildSoilAdvice } from '../services/soilAdvice.js';
 import { normaliseSoil } from '../services/soilScale.js';
 import { getPrices, estimateProfit, REFERENCE_PRICES } from '../services/market.js';
-import { metaFor, CROP_META } from '../data/cropMeta.js';
+import { metaFor, CROP_META, CROP_KEYS } from '../data/cropMeta.js';
 
 const router = express.Router();
 const SEASONS = ['all', 'kharif', 'rabi', 'zaid', 'orchard'];
@@ -192,6 +193,7 @@ function shape(r) {
     others: r.others,
     warnings: r.warnings,
     constraints: r.constraints,
+    feedback: r.feedback ?? null,
   };
 }
 
@@ -213,6 +215,7 @@ router.get('/history', requireAuth, async (req, res, next) => {
         outlook: r.outlook ? { status: r.outlook.status, lean: r.outlook.lean ?? null, pct: r.outlook.pct ?? null } : null,
         soil: r.soil,
         location: r.location,
+        reported: !!r.feedback,
         top: (r.recommendations ?? []).map((x) => ({
           crop: x.crop,
           label: metaFor(x.crop).label,
@@ -246,6 +249,39 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
     const r = await Prediction.deleteOne({ _id: req.params.id, user: req.user._id });
     if (!r.deletedCount) return res.status(404).json({ error: 'Not found' });
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** After harvest: what was sown, how the rain turned out, and how it went. */
+router.put('/:id/feedback', requireAuth, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+    const b = req.body ?? {};
+    const crop = b.crop === null || b.crop === '' ? null : String(b.crop);
+    if (crop !== null && !CROP_KEYS.includes(crop)) return res.status(400).json({ error: 'Choose the crop you sowed' });
+    if (!['less', 'normal', 'more'].includes(b.rain)) return res.status(400).json({ error: 'Tell us how the rain was' });
+    let yieldPerAcre = null;
+    let outcome = null;
+    if (crop) {
+      if (b.yieldPerAcre !== undefined && b.yieldPerAcre !== null && b.yieldPerAcre !== '') {
+        yieldPerAcre = Number(b.yieldPerAcre);
+        if (!Number.isFinite(yieldPerAcre) || yieldPerAcre < 0 || yieldPerAcre > 1000) return res.status(400).json({ error: 'Yield must be between 0 and 1000 quintals per acre' });
+      }
+      if (!['good', 'ok', 'poor'].includes(b.outcome)) return res.status(400).json({ error: 'Tell us how the crop did' });
+      outcome = b.outcome;
+    }
+    const note = String(b.note ?? '').trim();
+    if (note.length > 500) return res.status(400).json({ error: 'Keep the note under 500 characters' });
+
+    const r = await Prediction.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      { feedback: { crop, rain: b.rain, yieldPerAcre, outcome, note, at: new Date() } },
+      { new: true, runValidators: true }
+    );
+    if (!r) return res.status(404).json({ error: 'Not found' });
+    res.json({ feedback: r.feedback });
   } catch (err) {
     next(err);
   }

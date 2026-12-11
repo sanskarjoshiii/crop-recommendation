@@ -167,11 +167,29 @@ check('can explain a crop that was not recommended', why.ok && why.data.crop ===
 const detail = await call(`/predict/${pred.data.id}`);
 check('past result can be reopened', detail.ok && detail.data.recommendations.length === 3);
 
+// Harvest report
+const fbUrl = `/predict/${pred.data.id}/feedback`;
+const fbBad = await Promise.all([
+  call(fbUrl, { method: 'PUT', body: { crop: 'banana2', rain: 'less', outcome: 'good' } }),
+  call(fbUrl, { method: 'PUT', body: { crop: 'cotton', outcome: 'good' } }),
+  call(fbUrl, { method: 'PUT', body: { crop: 'cotton', rain: 'less' } }),
+  call(fbUrl, { method: 'PUT', body: { crop: 'cotton', rain: 'less', outcome: 'good', yieldPerAcre: -3 } }),
+]);
+check('incomplete harvest reports are rejected', fbBad.every((r) => r.status === 400), fbBad.map((r) => r.data?.error).join(' | '));
+const fb = await call(fbUrl, { method: 'PUT', body: { crop: 'cotton', rain: 'less', outcome: 'ok', yieldPerAcre: 9.5, note: 'Smoke test report' } });
+check('harvest report saved', fb.ok && fb.data.feedback.crop === 'cotton' && fb.data.feedback.yieldPerAcre === 9.5);
+const notSown = await call(fbUrl, { method: 'PUT', body: { crop: null, rain: 'normal', outcome: 'good', yieldPerAcre: 5 } });
+check('"did not sow" report drops yield and outcome', notSown.ok && notSown.data.feedback.crop === null && notSown.data.feedback.yieldPerAcre === null && notSown.data.feedback.outcome === null);
+await call(fbUrl, { method: 'PUT', body: { crop: 'cotton', rain: 'less', outcome: 'ok', yieldPerAcre: 9.5 } });
+const withFb = await call(`/predict/${pred.data.id}`);
+check('saved plan carries its harvest report', withFb.data?.feedback?.rain === 'less');
+
 const market = await call('/predict/market/prices');
 check('market prices listed', market.ok && market.data.prices.length === 22, market.data?.live ? 'live Agmarknet' : 'reference / MSP');
 
 const history = await call('/predict/history');
 check('history records the prediction', history.ok && history.data.history.length > 0);
+check('history marks plans with a harvest report', history.data?.history?.find((h) => h.id === pred.data?.id)?.reported === true);
 check('history analytics', history.data?.analytics?.topCrops?.length > 0);
 check('history shows the rainfall scenario', history.data?.history?.find((h) => h.id === deficit.data?.id)?.rainfallOutlook === 70);
 const del = await call(`/predict/${noTest.data.id}`, { method: 'DELETE' });
