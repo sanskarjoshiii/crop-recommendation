@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { Hills } from '../components/Art.jsx';
 import Result from '../components/Result.jsx';
+import HarvestReport from '../components/HarvestReport.jsx';
 
 export default function SavedResult() {
   const { id } = useParams();
@@ -21,7 +22,7 @@ export default function SavedResult() {
         {error && <div className="panel"><div className="err">{error}</div></div>}
         {!data && !error && <div className="panel loader"><i /></div>}
         {data && (data.recommendations?.[0]?.factors
-          ? <Result data={data} />
+          ? <div className="stack"><Result data={data} /><HarvestReport plan={data} /></div>
           : <div className="panel"><p>This plan was made with an older version and can’t be shown in detail. Please run a new search.</p></div>)}
       </div>
     </>

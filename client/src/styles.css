@@ -29,7 +29,7 @@
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); }
 img { display: block; max-width: 100%; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
 h1, h2, h3, h4 { margin: 0; font-weight: 500; letter-spacing: -0.02em; }
@@ -400,6 +400,24 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .auth form { width: 100%; max-width: 400px; display: grid; gap: 16px; }
 .auth h1 { font-size: 36px; font-weight: 500; letter-spacing: -0.04em; }
 
+/* ======================= Harvest report ======================= */
+.harvest fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.harvest legend { font-weight: 500; font-size: 14px; color: var(--ink-2); margin-bottom: 10px; padding: 0; }
+.harvest .q { margin-bottom: 6px; }
+.harvest p.muted { max-width: 620px; line-height: 1.5; }
+.harvest-other { margin-top: 10px; max-width: 320px; }
+.harvest-yield { max-width: 320px; }
+.harvest-yield small { font-size: 12px; line-height: 1.45; }
+.harvest textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
+.harvest-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.ok-line .muted { font-weight: 400; }
+.ok-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--green-600); font-size: 14px; font-weight: 500; }
+.harvest-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 20px 0 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.harvest-sum dt { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.harvest-sum dd { margin: 0; font-weight: 600; }
+.harvest-note { margin: 16px 0 6px; color: var(--ink-2); line-height: 1.5; }
+.hist-fb { color: var(--green-600); }
+
 /* ======================= Admin ======================= */
 .admin-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .admin-head .q { margin-bottom: 6px; }
@@ -427,6 +445,12 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .staff-list li:last-child { border-bottom: 0; }
 .role-select { width: auto; padding: 9px 12px; font-size: 14px; }
 .cap { text-transform: capitalize; font-weight: 600; }
+.report-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; margin-top: 20px; }
+.report-h { font-size: 14px; font-weight: 600; }
+.report-h + .table-scroll { margin-top: 8px; }
+.admin-table.compact { min-width: 0; }
+.admin-table td.hit { font-weight: 700; color: var(--green-600); }
+.notes { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 12px; font-size: 14px; line-height: 1.5; }
 
 /* ======================= Mobile nav ======================= */
 .mobile-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; background: #fff; border-top: 1px solid var(--line); }
@@ -454,6 +478,8 @@ table.plain td b { font-size: 16px; font-weight: 600; }
   .climate-strip { grid-template-columns: 1fr 1fr; }
   .rainbars { grid-column: 1 / -1; justify-self: start; }
   .alt, .hist, .admin-grid { grid-template-columns: 1fr; }
+  .harvest-sum { grid-template-columns: 1fr 1fr; }
+  .report-grid { grid-template-columns: 1fr; }
   .admin-grid .span2 { grid-column: auto; }
   .admin-head { flex-direction: column; }
   .outlook { grid-template-columns: auto 1fr; padding: 18px; }

@@ -43,6 +43,7 @@ export default function Admin() {
       </div></div>
       <div className="wrap lift stack">
         <Outlooks />
+        <HarvestReports />
         <Staff me={user} />
       </div>
     </>
@@ -230,6 +231,76 @@ function Outlooks() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TOLD = { less: 'Plan said less rain', normal: 'Plan said normal', more: 'Plan said more rain' };
+
+function HarvestReports() {
+  const [d, setD] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api.admin.feedback().then(setD).catch((e) => setError(e.message)); }, []);
+
+  const rows = d ? Object.entries(d.rain).map(([told, seen]) => [told, seen, seen.less + seen.normal + seen.more]).filter(([, , n]) => n > 0) : [];
+  const hits = rows.reduce((s, [told, seen]) => s + seen[told], 0);
+  const judged = rows.reduce((s, [, , n]) => s + n, 0);
+
+  return (
+    <div className="panel">
+      <span className="q">Harvest reports</span>
+      <p className="muted small">What farmers reported after harvest, against what their plan expected. Names and villages are not shown.</p>
+      {error && <div className="err" style={{ marginTop: 16 }}>{error}</div>}
+      {!d && !error && <div className="loader"><i /></div>}
+      {d && !d.total && <p className="muted admin-empty">No harvest reports yet. Farmers can add one from any saved plan.</p>}
+      {d?.total > 0 && (
+        <div className="report-grid">
+          <div>
+            <h4 className="report-h">By crop <span className="muted">· {d.sown} sown of {d.total} reports</span></h4>
+            <div className="table-scroll">
+              <table className="plain admin-table compact">
+                <thead><tr><th>Crop</th><th>Reports</th><th>Good / avg / poor</th><th>Yield vs expected</th></tr></thead>
+                <tbody>
+                  {d.crops.map((c) => (
+                    <tr key={c.crop}>
+                      <td><b>{c.label}</b></td>
+                      <td>{c.reports}</td>
+                      <td>{c.good} / {c.ok} / {c.poor}</td>
+                      <td>{c.avgYield != null ? <>{c.avgYield} vs {c.avgExpected} q/acre <span className="muted small">({c.yieldReports})</span></> : <span className="muted">—</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h4 className="report-h">Rain outlook vs what farmers saw{judged > 0 && <span className="muted"> · matched {hits} of {judged}</span>}</h4>
+            <div className="table-scroll">
+              <table className="plain admin-table compact">
+                <thead><tr><th /><th>Saw less</th><th>Saw normal</th><th>Saw more</th></tr></thead>
+                <tbody>
+                  {rows.map(([told, seen]) => (
+                    <tr key={told}>
+                      <td>{TOLD[told]}</td>
+                      {['less', 'normal', 'more'].map((k) => <td key={k} className={k === told ? 'hit' : ''}>{seen[k]}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {d.recent.length > 0 && (
+              <>
+                <h4 className="report-h" style={{ marginTop: 24 }}>Latest notes</h4>
+                <ul className="notes">
+                  {d.recent.map((n, i) => (
+                    <li key={i}>“{n.note}”<div className="small muted">{n.crop ?? 'Not sown'}{n.place && ` · ${n.place}`} · {show(n.at)}</div></li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -56,6 +56,7 @@ export default function History() {
                     {h.rainfallOutlook != null && h.rainfallOutlook !== 100
                       ? <> · <span style={{ color: h.rainfallOutlook < 90 ? 'var(--amber)' : undefined }}>{t('adv_mode')}: {t('rain_pct').replace('{pct}', h.rainfallOutlook)}</span></>
                       : h.outlook?.status === 'applied' && <> · <span style={{ color: h.outlook.lean === 'dry' ? 'var(--amber)' : '#0369a1' }}>{t(h.outlook.lean === 'dry' ? 'hist_less' : 'hist_more')} ({h.outlook.pct}%)</span></>}
+                    {h.reported && <> · <span className="hist-fb">{t('hist_fb')}</span></>}
                   </div>
                 </div>
                 <div className="crops">
