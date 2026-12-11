@@ -7,7 +7,7 @@
  * Run: npm run stop        (or: npm run stop -- 5173  to free the frontend port)
  */
 import { execSync } from 'node:child_process';
-import 'dotenv/config';
+import '../src/env.js';
 
 const port = Number(process.argv[2]) || Number(process.env.PORT) || 5000;
 

@@ -3,7 +3,7 @@ import { api } from '../lib/api.js';
 import { useLang } from '../lib/i18n.jsx';
 import { Ring } from './Art.jsx';
 import { Check, Warn, Drop, Sun, Cloud, Mountain, Print, Calendar, Bag, ArrowUpRight, Arrow } from './Icons.jsx';
-import SeasonOutlook, { AdviceTag, DistrictPlans } from './SeasonOutlook.jsx';
+import SeasonOutlook, { AdviceTag } from './SeasonOutlook.jsx';
 
 export const rs = (n) => (n == null ? '—' : `₹${Math.round(n).toLocaleString('en-IN')}`);
 const MONTHS = 'JFMAMJJASOND'.split('');
@@ -15,8 +15,7 @@ export default function Result({ data, onReset }) {
   const [extra, setExtra] = useState(null);
   const [compare, setCompare] = useState(false);
   const crop = extra ?? data.recommendations[sel];
-  // Plans saved before forecasts: a non-100 outlook was an advisor what-if; otherwise no card.
-  const outlook = data.outlook ?? (data.rainfallOutlook && data.rainfallOutlook !== 100 ? { status: 'whatif', pct: data.rainfallOutlook } : null);
+  const outlook = data.outlook ?? null;
 
   async function explain(key) {
     try {
@@ -29,7 +28,6 @@ export default function Result({ data, onReset }) {
     <div className="stack">
       <Climate c={data.climate} location={data.location} irrigation={data.irrigation} />
       <SeasonOutlook o={outlook} />
-      <DistrictPlans plans={data.contingency} />
       {data.warnings?.map((w, i) => <div className="warn-box" key={i}><Warn /> {w}</div>)}
 
       <div>
@@ -93,7 +91,7 @@ function OutlookComparison({ c }) {
     // minWidth 0: as a grid item the panel would otherwise grow to the table's natural width
     // and push the whole result page past a phone screen instead of scrolling the table.
     <div className="panel" style={{ minWidth: 0 }}>
-      <div className="section-title"><h3>{t('cmp_title')}</h3>{c.mode === 'whatif' || (c.rainfallOutlook && c.rainfallOutlook !== 100) ? <span className="muted small">{t('rain_pct').replace('{pct}', c.rainfallOutlook)}</span> : null}</div>
+      <div className="section-title"><h3>{t('cmp_title')}</h3></div>
       <div style={{ overflowX: 'auto' }}>
         <table className="plain">
           <thead><tr><th>{t('cmp_crop')}</th><th>{t('cmp_normal')}</th><th>{t('cmp_season')}</th><th>{t('cmp_change')}</th></tr></thead>
@@ -137,7 +135,7 @@ function Climate({ c, location, irrigation }) {
 function CropDetail({ crop, isExtra, onPlanB }) {
   const { t, tf } = useLang();
   const sc = crop.scenarios;
-  const forecastBasis = crop.basis?.status === 'applied' || crop.basis?.type === 'whatif';
+  const forecastBasis = crop.basis?.status === 'applied';
   const [open, setOpen] = useState(false);
   const p = crop.profit;
   const advice = crop.soilAdvice;

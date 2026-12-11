@@ -160,9 +160,6 @@ check('every crop gets a plan B only when it can fail in a dry year',
   dryYear.ranked.every((r) => !r.planB || ['needsRain', 'risky'].includes(r.advice)));
 const weakYear = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(85, 0.5) });
 check('uncertain forecast leaves advice unchanged', JSON.stringify(weakYear.ranked.map((r) => r.match)) === JSON.stringify(plain.ranked.map((r) => r.match)), `card: ${weakYear.outlook.status}`);
-const imd = { months: [6, 7, 8, 9], expectedPct: 110, chanceLess: 10, chanceMore: 70, source: 'IMD', title: 'test', issuedOn: '2027-05-27' };
-const withImd = rankForSeason(nagpur, { season: 'kharif', forecast: fakeForecast(75, 0.9), official: [imd] });
-check('official IMD outlook takes precedence over the model', withImd.outlook.sourceType === 'official' && withImd.outlook.lean === 'wet', `IMD ${withImd.outlook.pct}% vs model 75%`);
 
 console.log(`\n  ${oPass}/${oTotal} rainfall outlook and forecast checks passed\n`);
 process.exit(pass === CASES.length && oPass === oTotal ? 0 : 1);

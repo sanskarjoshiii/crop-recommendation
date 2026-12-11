@@ -72,8 +72,6 @@ check('wrong password is rejected', badLogin.status === 401);
 const noAuth = await fetch(`${BASE}/predict/meta`).then((r) => r.status);
 check('unauthenticated request still reads public meta', noAuth === 200);
 
-const adminGate = await call('/admin/outlooks');
-check('farmer cannot open the admin console', adminGate.status === 403);
 
 // 3. Location
 const places = await call('/profile/places?q=Baramati');
@@ -135,21 +133,11 @@ check('fertiliser doses in bags (Phase 5)', topRec?.soilAdvice?.fertilisers?.len
 const kharif = await call('/predict', { method: 'POST', body: { soil: {}, season: 'rabi' } });
 check('season filter', kharif.ok && kharif.data.recommendations.every((r) => r.season === 'Rabi'));
 
-// Seasonal rainfall outlook
-check('no outlook given means a normal year', noTest.data?.rainfallOutlook === 100);
-const badOutlooks = await Promise.all([49, 121, 'abc'].map((v) => call('/predict', { method: 'POST', body: { soil: {}, rainfallOutlook: v } })));
-check('out-of-range rainfall outlook is rejected', badOutlooks.every((r) => r.status === 400), badOutlooks[0].data?.error);
-const deficit = await call('/predict', { method: 'POST', body: { soil: {}, rainfallOutlook: 70 } });
-const cmpRows = deficit.data?.comparison?.crops ?? [];
-check('deficit-year plan returned', deficit.ok && deficit.data.rainfallOutlook === 70, deficit.data?.error);
-check('normal vs deficit comparison has rank and match for both',
-  cmpRows.length >= 3 && cmpRows.every((c) => c.normal?.rank && c.outlook?.rank && Number.isFinite(c.normal.match) && Number.isFinite(c.outlook.match)),
-  cmpRows.slice(0, 3).map((c) => `${c.label} #${c.normal.rank}→#${c.outlook.rank}`).join(', '));
-const deficitTop = deficit.data?.recommendations?.[0];
-const deficitSum = deficitTop?.factors?.reduce((a, f) => a + f.contribution, 0);
-check('deficit-year explanation still exact', Math.abs(Math.exp(deficitSum) * 100 - deficitTop?.match) < 0.1);
-const reopened = await call(`/predict/${deficit.data?.id}`);
-check('saved plan keeps its rainfall scenario', reopened.data?.rainfallOutlook === 70 && reopened.data?.comparison?.crops?.length === cmpRows.length);
+// Season rain outlook: every plan says what rain it was planned for.
+const OUTLOOK_STATES = ['applied', 'no-signal', 'dry-season', 'not-covered', 'unavailable'];
+check('plan carries a season rain outlook', OUTLOOK_STATES.includes(pred.data?.outlook?.status), pred.data?.outlook?.status);
+const reopened = await call(`/predict/${pred.data?.id}`);
+check('saved plan keeps its outlook', reopened.data?.outlook?.status === pred.data?.outlook?.status);
 
 const custom = await call(`/predict/${pred.data.id}/customize`, {
   method: 'POST',
@@ -191,7 +179,6 @@ const history = await call('/predict/history');
 check('history records the prediction', history.ok && history.data.history.length > 0);
 check('history marks plans with a harvest report', history.data?.history?.find((h) => h.id === pred.data?.id)?.reported === true);
 check('history analytics', history.data?.analytics?.topCrops?.length > 0);
-check('history shows the rainfall scenario', history.data?.history?.find((h) => h.id === deficit.data?.id)?.rainfallOutlook === 70);
 const del = await call(`/predict/${noTest.data.id}`, { method: 'DELETE' });
 check('history entry can be deleted', del.ok);
 

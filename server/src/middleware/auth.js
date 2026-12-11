@@ -70,11 +70,3 @@ export async function requireAuth(req, res, next) {
   }
 }
 
-/** After requireAuth: allow only the given roles (admin always passes). */
-export function requireRole(...roles) {
-  return (req, res, next) => {
-    const role = req.user?.effectiveRole?.() ?? 'farmer';
-    if (role === 'admin' || roles.includes(role)) return next();
-    return res.status(403).json({ error: 'You do not have access to this page' });
-  };
-}

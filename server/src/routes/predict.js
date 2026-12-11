@@ -7,8 +7,6 @@ import { getStats } from '../ml/model.js';
 import { scoreCrop, RAINFALL_OUTLOOK } from '../ml/suitability.js';
 import { rankForSeason, compareRankings, describeCrop } from '../ml/seasonOutlook.js';
 import { getSeasonalForecast } from '../services/seasonalForecast.js';
-import SeasonOutlook from '../models/SeasonOutlook.js';
-import ContingencyPlan from '../models/ContingencyPlan.js';
 import { REQUIREMENTS, TYPICAL_PH } from '../data/cropRequirements.js';
 import { getClimatology } from '../services/weather.js';
 import { applyConstraints, constraintBounds } from '../services/economics.js';
@@ -31,24 +29,8 @@ router.get('/meta', (req, res) => {
   });
 });
 
-/**
- * Expected seasonal rainfall as % of normal. Optional: missing / empty means a normal year.
- * Anything else must be a number in [50, 120]; out-of-range input is rejected, not clamped.
- */
-export function parseRainfallOutlook(v) {
-  if (v == null || v === '') return RAINFALL_OUTLOOK.normal;
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
-  if (!Number.isFinite(n) || n < RAINFALL_OUTLOOK.min || n > RAINFALL_OUTLOOK.max) {
-    throw Object.assign(new Error(
-      `rainfallOutlook must be a number from ${RAINFALL_OUTLOOK.min} to ${RAINFALL_OUTLOOK.max} (percent of normal seasonal rainfall; 100 = normal year)`,
-    ), { status: 400 });
-  }
-  return n;
-}
-
 /** Builds the scoring context from a profile and the farmer's soil input. */
 async function buildContext(profile, body = {}) {
-  const rainfallOutlook = parseRainfallOutlook(body.rainfallOutlook);
   const input = body.soil ?? body;
   const { soil, levels } = normaliseSoil(input);
   const has = (v) => v != null && v !== '' && !(typeof v === 'object' && !v.level && (v.value == null || v.value === ''));
@@ -70,7 +52,6 @@ async function buildContext(profile, body = {}) {
     elevation: profile.elevation ?? climate.elevation,
     state: profile.state,
     farmSize: profile.farmSize || 1,
-    rainfallOutlook,
   };
 }
 
@@ -99,24 +80,17 @@ router.post('/', requireAuth, async (req, res, next) => {
       return res.status(503).json({ error: 'Could not get climate data for your location right now. Please try again in a minute.' });
     }
 
-    // Forecast sources. Neither is allowed to fail the recommendation: without them the farmer
-    // simply gets normal-year advice, and the card says why.
-    const [official, forecast] = await Promise.all([
-      SeasonOutlook.inForce(profile.state).catch(() => []),
-      getSeasonalForecast(profile.latitude, profile.longitude).catch((err) => {
-        console.warn('  [forecast] unavailable:', err.message);
-        return null;
-      }),
-    ]);
-    const sources = { official, forecast };
-    const season0 = rankForSeason(ctx, { season, ...sources });
-    const { ranked, normalRanked, outlook, mode } = season0;
+    // The forecast may fail; the farmer then gets normal-year advice and the card says why.
+    const forecast = await getSeasonalForecast(profile.latitude, profile.longitude, ctx.climate).catch((err) => {
+      console.warn('  [forecast] unavailable:', err.message);
+      return null;
+    });
+    const season0 = rankForSeason(ctx, { season, forecast });
+    const { ranked, normalRanked, outlook } = season0;
     // Customise and "why not this crop?" re-score every crop on the basis it was shown with.
-    const { factorsByCrop } = season === 'all' ? season0 : rankForSeason(ctx, { season: 'all', ...sources });
-    const changed = mode === 'whatif' || outlook.adjusted > 0 || ranked.some((r) => r.basis.status === 'applied');
-    const comparison = changed
-      ? { rainfallOutlook: ctx.rainfallOutlook, mode, top: 5, crops: compareRankings(normalRanked, ranked, 5) }
-      : null;
+    const { factorsByCrop } = season === 'all' ? season0 : rankForSeason(ctx, { season: 'all', forecast });
+    const changed = ranked.some((r) => r.basis.status === 'applied');
+    const comparison = changed ? { top: 5, crops: compareRankings(normalRanked, ranked, 5) } : null;
 
     const prices = await getPrices(ranked.slice(0, 8).map((r) => r.crop), ctx.state);
     const recommendations = ranked.slice(0, 3).map((r) => enrich(r, ctx, prices));
@@ -126,11 +100,6 @@ router.post('/', requireAuth, async (req, res, next) => {
       profit: estimateProfit(metaFor(r.crop), prices[r.crop], r.match, ctx.farmSize),
     }));
 
-    // District contingency advice, called for by the season's lean (or the advisor's what-if).
-    const lean = mode === 'whatif'
-      ? (ctx.rainfallOutlook < RAINFALL_OUTLOOK.normal ? 'dry' : 'wet')
-      : outlook.status === 'applied' ? outlook.lean : null;
-    const contingency = await ContingencyPlan.forFarm({ state: profile.state, district: profile.district, season, lean }).catch(() => []);
 
     const warnings = [];
     if (recommendations[0].match < 35) {
@@ -146,10 +115,8 @@ router.post('/', requireAuth, async (req, res, next) => {
       soil: ctx.soil,
       levels: ctx.levels,
       season,
-      rainfallOutlook: ctx.rainfallOutlook,
       comparison,
       outlook,
-      contingency,
       location: { latitude: profile.latitude, longitude: profile.longitude, label: profile.locationLabel },
       weather: {
         temperature: climate.meanTemp, humidity: climate.meanHumidity, rainfall: climate.annualRain,
@@ -188,10 +155,8 @@ function shape(r) {
     id: r._id,
     createdAt: r.createdAt,
     season: r.season,
-    rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
     comparison: r.comparison ?? null,
     outlook: r.outlook ?? null,
-    contingency: r.contingency ?? [],
     soil: r.soil,
     levels: r.levels,
     soilKnown: r.context?.soilKnown,
@@ -220,7 +185,6 @@ router.get('/history', requireAuth, async (req, res, next) => {
         id: r._id,
         createdAt: r.createdAt,
         season: r.season ?? 'all',
-        rainfallOutlook: r.rainfallOutlook ?? RAINFALL_OUTLOOK.normal,
         outlook: r.outlook ? { status: r.outlook.status, lean: r.outlook.lean ?? null, pct: r.outlook.pct ?? null } : null,
         soil: r.soil,
         location: r.location,

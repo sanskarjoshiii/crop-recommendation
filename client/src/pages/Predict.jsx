@@ -8,17 +8,14 @@ import { Arrow, Pin } from '../components/Icons.jsx';
 import Result from '../components/Result.jsx';
 
 const SEASONS = [['all', 'any_season'], ['kharif', 'Kharif · Jun–Oct'], ['rabi', 'Rabi · Nov–Mar'], ['zaid', 'Zaid · Feb–May'], ['orchard', 'Orchard / fruit']];
-const RAIN_PRESETS = [[100, 'rain_normal'], [85, 'rain_below'], [70, 'rain_deficit']];
 const NUTRIENTS =[['N', 'Nitrogen (N)', 'e.g. 250'], ['P', 'Phosphorus (P)', 'e.g. 15'], ['K', 'Potassium (K)', 'e.g. 200']];
 
 export default function Predict() {
-  const { profile, user } = useAuth();
-  const isAdvisor = user?.role === 'advisor' || user?.role === 'admin';
+  const { profile } = useAuth();
   const { t } = useLang();
   const [hasCard, setHasCard] = useState(false);
   const [soil, setSoil] = useState({ N: {}, P: {}, K: {}, ph: '' });
   const [season, setSeason] = useState('all');
-  const [rainfallOutlook, setRainfallOutlook] = useState(100);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,8 +28,6 @@ export default function Predict() {
       const body = hasCard
         ? { soil: { ...Object.fromEntries(['N', 'P', 'K'].map((n) => [n, soil[n].value ? { value: +soil[n].value } : soil[n].level ? { level: soil[n].level } : null])), ph: soil.ph }, season }
         : { soil: {}, season };
-      // Farmers always get the forecast; only an advisor's deliberate what-if overrides it.
-      if (isAdvisor && rainfallOutlook !== 100) body.rainfallOutlook = rainfallOutlook;
       setResult(await api.predict(body));
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) { setError(err.message); } finally { setBusy(false); }
@@ -91,22 +86,6 @@ export default function Predict() {
               )}
             </div>
 
-            {isAdvisor && (
-              <div className="advisor-box">
-                <span className="q" style={{ fontSize: 16, marginBottom: 6 }}>{t('adv_mode')}</span>
-                <p className="muted small" style={{ marginBottom: 12 }}>{t('adv_mode_help')}</p>
-                <div className="chips">
-                  {RAIN_PRESETS.map(([v, k]) => (
-                    <button key={v} className={`chip ${rainfallOutlook === v ? 'on' : ''}`} onClick={() => setRainfallOutlook(v)}>{t(k)} <small>{v}%</small></button>
-                  ))}
-                </div>
-                <div style={{ marginTop: 14, maxWidth: 420 }}>
-                  <input className="range" type="range" min="50" max="120" step="5" value={rainfallOutlook}
-                    aria-label={t('adv_mode')} onChange={(e) => setRainfallOutlook(+e.target.value)} />
-                  <b>{t('rain_pct').replace('{pct}', rainfallOutlook)}</b>
-                </div>
-              </div>
-            )}
 
             {error && <div className="err">{error}</div>}
             <div>

@@ -73,20 +73,4 @@ export const api = {
   feedback: (id, body) => request(`/predict/${id}/feedback`, { method: 'PUT', body }),
   prices: () => request('/predict/market/prices'),
 
-  admin: {
-    meta: () => request('/admin/meta'),
-    outlooks: () => request('/admin/outlooks'),
-    createOutlook: (body) => request('/admin/outlooks', { method: 'POST', body }),
-    updateOutlook: (id, body) => request(`/admin/outlooks/${id}`, { method: 'PUT', body }),
-    sendOutlookAlert: (id) => request(`/admin/outlooks/${id}/alert`, { method: 'POST' }),
-    deleteOutlook: (id) => request(`/admin/outlooks/${id}`, { method: 'DELETE' }),
-    users: (q) => request(`/admin/users?q=${encodeURIComponent(q)}`),
-    feedback: () => request('/admin/feedback'),
-    districts: (state) => request(`/admin/districts?state=${encodeURIComponent(state)}`),
-    plans: () => request('/admin/contingency'),
-    createPlan: (body) => request('/admin/contingency', { method: 'POST', body }),
-    updatePlan: (id, body) => request(`/admin/contingency/${id}`, { method: 'PUT', body }),
-    deletePlan: (id) => request(`/admin/contingency/${id}`, { method: 'DELETE' }),
-    setRole: (id, role) => request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
-  },
 };

@@ -373,7 +373,6 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .advisory { font-size: 13px; color: var(--muted); line-height: 1.55; max-width: 760px; }
 .advisory a { color: var(--green-600); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .advisory a:hover { text-decoration: underline; }
-.advisor-box { border: 1px dashed var(--line); border-radius: 16px; padding: 16px 18px; background: var(--surface); }
 
 /* ======================= History & market ======================= */
 .hist { display: grid; grid-template-columns: 170px 1fr auto; gap: 18px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
@@ -399,22 +398,6 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .auth .form { display: grid; place-items: center; padding: 40px 24px; }
 .auth form { width: 100%; max-width: 400px; display: grid; gap: 16px; }
 .auth h1 { font-size: 36px; font-weight: 500; letter-spacing: -0.04em; }
-
-/* ======================= District contingency plan ======================= */
-.cp { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 22px 26px; }
-.cp-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.cp-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 14px; }
-.cp-item { padding-left: 14px; border-left: 3px solid var(--line); }
-.cp-item.cp-dry { border-left-color: #d97706; }
-.cp-item.cp-wet { border-left-color: #0284c7; }
-.cp-item.cp-any { border-left-color: var(--green); }
-.cp-when { font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
-.cp-item p { margin: 4px 0 6px; line-height: 1.55; max-width: 760px; }
-.cp-item a { color: var(--green-600); text-decoration: none; font-weight: 500; }
-.cp-item a:hover { text-decoration: underline; }
-.cp-more { margin-top: 14px; }
-.cp-more summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--green-600); }
-.cp-list + .cp-more { border-top: 1px solid var(--line); padding-top: 14px; }
 
 /* ======================= Account settings ======================= */
 .settings .q { margin-bottom: 6px; }
@@ -451,42 +434,6 @@ table.plain td b { font-size: 16px; font-weight: 600; }
 .harvest-note { margin: 16px 0 6px; color: var(--ink-2); line-height: 1.5; }
 .hist-fb { color: var(--green-600); }
 
-/* ======================= Admin ======================= */
-.admin-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.admin-head .q { margin-bottom: 6px; }
-.admin-head p { max-width: 640px; line-height: 1.5; }
-.admin-form { display: grid; gap: 20px; margin-top: 24px; padding: 24px 0 28px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.admin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.admin-grid .span2 { grid-column: span 2; }
-.admin-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.admin-table td.cp-cell { white-space: normal; min-width: 280px; max-width: 420px; line-height: 1.45; }
-.admin-form small { font-size: 12px; }
-.chip.month { padding: 8px 14px; min-width: 56px; justify-content: center; }
-.admin-presets { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.linkish { background: none; border: 0; padding: 0; color: var(--green-600); font-size: 13px; font-weight: 600; cursor: pointer; }
-.linkish:hover { text-decoration: underline; }
-.linkish.danger { color: #b91c1c; }
-.admin-empty { margin-top: 20px; }
-.table-scroll { overflow-x: auto; margin-top: 16px; }
-.admin-table { font-size: 14px; min-width: 760px; }
-.admin-table td { white-space: nowrap; }
-.admin-table td:first-child { white-space: normal; min-width: 220px; }
-.admin-table tr.is-editing td { background: var(--surface); }
-.admin-actions { text-align: right; }
-.admin-actions > div { display: inline-flex; gap: 14px; }
-.badge.neutral { background: var(--surface); color: var(--muted); }
-.staff-list { list-style: none; padding: 0; margin: 16px 0 0; }
-.staff-list li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.staff-list li:last-child { border-bottom: 0; }
-.role-select { width: auto; padding: 9px 12px; font-size: 14px; }
-.cap { text-transform: capitalize; font-weight: 600; }
-.report-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; margin-top: 20px; }
-.report-h { font-size: 14px; font-weight: 600; }
-.report-h + .table-scroll { margin-top: 8px; }
-.admin-table.compact { min-width: 0; }
-.admin-table td.hit { font-weight: 700; color: var(--green-600); }
-.notes { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 12px; font-size: 14px; line-height: 1.5; }
-
 /* ======================= Offline ======================= */
 .offline-bar { background: #fef3c7; color: #78350f; font-size: 14px; line-height: 1.45; padding: 10px clamp(16px, 3vw, 32px); text-align: center; border-bottom: 1px solid #fde68a; }
 
@@ -515,15 +462,11 @@ table.plain td b { font-size: 16px; font-weight: 600; }
   .split, .grid3, .reasons, .auth, .tabs { grid-template-columns: 1fr; }
   .climate-strip { grid-template-columns: 1fr 1fr; }
   .rainbars { grid-column: 1 / -1; justify-self: start; }
-  .alt, .hist, .admin-grid, .admin-grid.two { grid-template-columns: 1fr; }
+  .alt, .hist { grid-template-columns: 1fr; }
   .harvest-sum { grid-template-columns: 1fr 1fr; }
-  .report-grid { grid-template-columns: 1fr; }
-  .admin-grid .span2 { grid-column: auto; }
-  .admin-head { flex-direction: column; }
   .outlook { grid-template-columns: auto 1fr; padding: 18px; }
   .ol-meta { grid-column: 1 / -1; text-align: left; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
   .scen b { font-size: 17px; }
-  .cp { padding: 18px; }
   .scen > div { padding: 8px 10px; }
   .bar-end { margin-left: auto; }
   .page { padding-bottom: 100px; }

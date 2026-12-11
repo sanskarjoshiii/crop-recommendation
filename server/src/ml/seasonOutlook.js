@@ -1,15 +1,14 @@
-import { scoreCrop, RAINFALL_OUTLOOK } from './suitability.js';
-import { REQUIREMENTS, SEASON_OF } from '../data/cropRequirements.js';
-import { summarise, classify, FORECAST_RULES } from '../services/seasonalForecast.js';
+import { scoreCrop } from './suitability.js';
+import { REQUIREMENTS, SEASON_OF, inSeasonOf } from '../data/cropRequirements.js';
+import { summarise, FORECAST_RULES } from '../services/seasonalForecast.js';
 
 /**
  * Season advice — ONE ranked list for the farmer.
  *
  * Every crop is scored on exactly one basis, so the number shown and its factor explanation
  * always agree (the log-sum stays exact):
- *   1. an official outlook (IMD, entered by an admin) if it covers the crop's season,
- *   2. else the ECMWF seasonal forecast if it covers the crop's season,
- *   3. else a normal year.
+ *   1. the seasonal forecast if it covers the crop's season,
+ *   2. else a normal year.
  * A forecast only changes the score when it is CLEAR (FORECAST_RULES): an uncertain forecast
  * leaves normal-year advice untouched rather than nudging it in a random direction.
  *
@@ -39,28 +38,14 @@ function coverage(climate, months, covered) {
   return months.filter((m) => covered.includes(m)).reduce((a, m) => a + w(m), 0) / total;
 }
 
-/**
- * The outlook for a set of months, from the best available source.
- * Official outlooks win when they cover the months; otherwise the model forecast.
- */
-export function outlookFor(months, climate, { official = [], forecast = null }) {
-  for (const o of official) {
-    const covered = months.filter((m) => o.months.includes(m));
-    if (!covered.length || coverage(climate, months, covered) < MIN_COVERAGE) continue;
-    return {
-      ...classify(o.expectedPct, o.chanceLess / 100, o.chanceMore / 100),
-      months: covered, decisive: true, sourceType: 'official',
-      source: o.source, sourceUrl: o.sourceUrl || null, title: o.title,
-      issued: o.issuedOn ? new Date(o.issuedOn).toISOString().slice(0, 10) : null,
-      nextUpdate: o.nextUpdate ? new Date(o.nextUpdate).toISOString().slice(0, 10) : null,
-    };
-  }
+/** The forecast outlook for a set of months, or why there is none. */
+export function outlookFor(months, climate, forecast) {
   if (!forecast) return { status: 'unavailable' };
   const s = summarise(forecast, months);
   if (!s || coverage(climate, months, s.months) < MIN_COVERAGE) {
     return { status: 'not-covered', horizon: forecast.months.at(-1)?.ym, months: s?.months ?? [] };
   }
-  return { ...s, sourceType: 'model', source: forecast.source, issued: forecast.issued, nextUpdate: forecast.nextUpdate, runCount: forecast.runCount };
+  return { ...s, source: forecast.source, issued: forecast.issued, nextUpdate: forecast.nextUpdate, runCount: forecast.runCount, models: forecast.models ?? null };
 }
 
 /** monthFactors for scoring: the outlook's % applied to the months it covers, 1 elsewhere. */
@@ -78,7 +63,7 @@ function statusOf(o) {
 
 /**
  * dry / wet are the crop's match if the season turns out 20% drier / wetter than its basis
- * (normal year, forecast or what-if) — so the label is about robustness around what we
+ * (normal year or forecast) — so the label is about robustness around what we
  * expect, and only blames the direction that actually hurts the crop.
  */
 function adviceFor(r, { normal, dry, wet }, applied) {
@@ -97,35 +82,27 @@ function stressed(factors, k) {
 
 /**
  * Rank every crop for this season.
- * @param ctx      scoring context (suitability.js); ctx.rainfallOutlook ≠ 100 = advisor what-if
- * @param sources  { official: [...], forecast } — either may be empty/null
- * @returns { ranked, normalRanked, factorsByCrop (basis per crop, to re-score later), outlook (card), mode }
+ * @param ctx       scoring context (suitability.js)
+ * @param forecast  seasonal forecast (seasonalForecast.js), or null
+ * @returns { ranked, normalRanked, factorsByCrop (basis per crop, to re-score later), outlook (card) }
  */
-export function rankForSeason(ctx, { season = 'all', official = [], forecast = null } = {}) {
-  const whatIf = ctx.rainfallOutlook != null && ctx.rainfallOutlook !== RAINFALL_OUTLOOK.normal;
+export function rankForSeason(ctx, { season = 'all', forecast = null } = {}) {
   const base = { ...ctx, rainfallOutlook: undefined, monthFactors: undefined };
-  const inSeason = (crop) => season === 'all' || SEASON_OF(crop).toLowerCase() === season;
+  const inSeason = (crop) => season === 'all' || inSeasonOf(crop, season);
 
   const rows = Object.keys(REQUIREMENTS).filter(inSeason).map((crop) => {
     const normal = scoreCrop(crop, base);
-
     let result = normal;
     let factors = null; // the basis as month factors (null = normal year)
-    let basis = { type: 'normal', status: 'unavailable' };
-    if (whatIf) {
-      result = scoreCrop(crop, ctx);
-      factors = Array(12).fill(ctx.rainfallOutlook / 100);
-      basis = { type: 'whatif', pct: ctx.rainfallOutlook };
+    let basis;
+    const o = outlookFor(waterMonths(crop), ctx.climate, forecast);
+    const status = statusOf(o);
+    if (status === 'applied') {
+      factors = factorsFor(o);
+      result = scoreCrop(crop, { ...base, monthFactors: factors });
+      basis = { type: 'forecast', status, pct: o.pct, lean: o.lean, months: o.months };
     } else {
-      const o = outlookFor(waterMonths(crop), ctx.climate, { official, forecast });
-      const status = statusOf(o);
-      if (status === 'applied') {
-        factors = factorsFor(o);
-        result = scoreCrop(crop, { ...base, monthFactors: factors });
-        basis = { type: o.sourceType, status, pct: o.pct, lean: o.lean, months: o.months };
-      } else {
-        basis = { type: 'normal', status };
-      }
+      basis = { type: 'normal', status };
     }
     const dry = scoreCrop(crop, { ...base, monthFactors: stressed(factors, STRESS.dry / 100) });
     const wet = scoreCrop(crop, { ...base, monthFactors: stressed(factors, STRESS.wet / 100) });
@@ -139,15 +116,13 @@ export function rankForSeason(ctx, { season = 'all', official = [], forecast = n
   const factorsByCrop = {};
   ranked.forEach((r) => { r.planB = planB(r, ranked); factorsByCrop[r.crop] = r._factors; delete r._normal; delete r._factors; });
 
-  return { ranked, normalRanked, factorsByCrop, outlook: seasonCard(ctx, season, whatIf, { official, forecast }, ranked), mode: whatIf ? 'whatif' : 'forecast' };
+  return { ranked, normalRanked, factorsByCrop, outlook: seasonCard(ctx, season, forecast, ranked) };
 }
 
 /** The headline card: the outlook over the farmer's chosen season (or the next months). */
-function seasonCard(ctx, season, whatIf, sources, ranked) {
-  if (whatIf) return { status: 'whatif', pct: ctx.rainfallOutlook };
-  const months = SEASON_MONTHS[season]
-    ?? (sources.forecast ? sources.forecast.months.map((m) => m.month) : [6, 7, 8, 9]);
-  const o = outlookFor(months, ctx.climate, sources);
+function seasonCard(ctx, season, forecast, ranked) {
+  const months = SEASON_MONTHS[season] ?? (forecast ? forecast.months.map((m) => m.month) : [6, 7, 8, 9]);
+  const o = outlookFor(months, ctx.climate, forecast);
   const status = statusOf(o);
   const adjusted = ranked.filter((r) => r.basis.status === 'applied').length;
   return {
@@ -156,8 +131,7 @@ function seasonCard(ctx, season, whatIf, sources, ranked) {
       pct: o.pct, lean: o.lean, strength: o.strength, months: o.months,
       agree: o.lean === 'wet' ? o.agreeMore : o.agreeLess,
       normalMm: o.normalMm ?? null, expectedMm: o.expectedMm ?? null,
-      sourceType: o.sourceType, source: o.source, sourceUrl: o.sourceUrl ?? null, title: o.title ?? null,
-      issued: o.issued, nextUpdate: o.nextUpdate, runCount: o.runCount ?? null,
+      source: o.source, issued: o.issued, nextUpdate: o.nextUpdate, runCount: o.runCount ?? null, models: o.models,
     }),
   };
 }
@@ -181,17 +155,15 @@ function planB(r, ranked) {
  */
 export function describeCrop(crop, ctx, factors = null) {
   const base = { ...ctx, rainfallOutlook: undefined, monthFactors: undefined };
-  const whatIf = ctx.rainfallOutlook != null && ctx.rainfallOutlook !== RAINFALL_OUTLOOK.normal;
-  const f = whatIf ? Array(12).fill(ctx.rainfallOutlook / 100) : factors;
   const normal = scoreCrop(crop, base);
-  const result = f ? scoreCrop(crop, { ...base, monthFactors: f }) : normal;
+  const result = factors ? scoreCrop(crop, { ...base, monthFactors: factors }) : normal;
   const scenarios = {
     normal: normal.match,
-    dry: scoreCrop(crop, { ...base, monthFactors: stressed(f, STRESS.dry / 100) }).match,
-    wet: scoreCrop(crop, { ...base, monthFactors: stressed(f, STRESS.wet / 100) }).match,
+    dry: scoreCrop(crop, { ...base, monthFactors: stressed(factors, STRESS.dry / 100) }).match,
+    wet: scoreCrop(crop, { ...base, monthFactors: stressed(factors, STRESS.wet / 100) }).match,
   };
-  const basis = whatIf ? { type: 'whatif', pct: ctx.rainfallOutlook } : f ? { type: 'forecast', status: 'applied' } : { type: 'normal' };
-  return { ...result, basis, scenarios, advice: adviceFor(result, scenarios, !!f) };
+  const basis = factors ? { type: 'forecast', status: 'applied' } : { type: 'normal' };
+  return { ...result, basis, scenarios, advice: adviceFor(result, scenarios, !!factors) };
 }
 
 /** Normal year vs this season: rank and match in both, for the "compare" view. */

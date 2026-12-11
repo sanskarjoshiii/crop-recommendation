@@ -4,18 +4,17 @@
  *   npm run alerts -- --dry-run show who would get what, send nothing
  *
  * For every farmer who opted in, it looks at the next season to be sown (starting in one
- * to three months). It alerts only on a clear signal: an official outlook in force with a
- * lean, or a model forecast rated "likely". Each farmer gets one alert per season, and
+ * to three months). It alerts only on a clear signal: a forecast rated "likely". Each farmer gets one alert per season, and
  * another only if the outlook flips from dry to wet or back.
  */
-import 'dotenv/config';
+import '../src/env.js';
 import mongoose from 'mongoose';
 import User from '../src/models/User.js';
 import Profile from '../src/models/Profile.js';
-import SeasonOutlook from '../src/models/SeasonOutlook.js';
 import AlertLog from '../src/models/AlertLog.js';
 import { SEASON_MONTHS } from '../src/ml/seasonOutlook.js';
-import { getSeasonalForecast, summarise, classify } from '../src/services/seasonalForecast.js';
+import { getSeasonalForecast, summarise } from '../src/services/seasonalForecast.js';
+import { getClimatology } from '../src/services/weather.js';
 import { alertText, sendAlert, providerName } from '../src/services/notify.js';
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/crop_recommend';
@@ -46,17 +45,10 @@ async function main() {
     const p = await Profile.findOne({ user: u._id }).lean();
     if (!p) { counts['no farm']++; continue; }
 
-    // Official outlook first, if it covers at least half the season.
-    const official = (await SeasonOutlook.inForce(p.state)).find((o) => next.months.filter((m) => o.months.includes(m)).length * 2 >= next.months.length);
-    let o = null;
-    if (official) {
-      const c = classify(official.expectedPct, official.chanceLess / 100, official.chanceMore / 100);
-      if (c.lean) o = { lean: c.lean, pct: official.expectedPct, months: official.months, source: official.source };
-    } else {
-      const forecast = await getSeasonalForecast(p.latitude, p.longitude).catch(() => null);
-      const s = forecast && summarise(forecast, next.months);
-      if (s?.decisive && s.lean && s.strength === 'likely') o = { lean: s.lean, pct: s.pct, months: s.months, source: 'model' };
-    }
+    const climate = await getClimatology(p.latitude, p.longitude).catch(() => null);
+    const forecast = climate && await getSeasonalForecast(p.latitude, p.longitude, climate).catch(() => null);
+    const s = forecast && summarise(forecast, next.months);
+    const o = s?.decisive && s.lean && s.strength === 'likely' ? { lean: s.lean, pct: s.pct, months: s.months, source: 'model' } : null;
     if (!o) { counts['no signal']++; continue; }
 
     const key = `season:${next.year}-${next.season}:${o.lean}`;

@@ -50,7 +50,7 @@ function span(months, lang) {
   return months.length > 1 ? `${names[months[0] - 1]}–${names[months.at(-1) - 1]}` : names[months[0] - 1];
 }
 
-/** Message text for one farmer. lean: 'dry' | 'wet' | null. source: official name or 'model'. */
+/** Message text for one farmer. lean: 'dry' | 'wet' | null. source: a forecast name, or 'model'. */
 export function alertText({ lang = 'en', lean, pct, months, place, source }) {
   const T = TEXT[lang] ?? TEXT.en;
   const what = lean === 'dry' ? T.less : lean === 'wet' ? T.more : T.normal;

@@ -63,6 +63,11 @@ export const SEASON_OF = (crop) => {
   return 'Kharif';
 };
 
+/** Whether a crop belongs to a season the farmer picked (kharif, rabi, zaid, orchard). */
+export function inSeasonOf(crop, season) {
+  return SEASON_OF(crop).toLowerCase() === season;
+}
+
 export const SOWING = {
   Kharif: 'Sow in June–July with the monsoon',
   Rabi: 'Sow in October–November after the monsoon',
